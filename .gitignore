@@ -2,3 +2,5 @@ node_modules
 dist
 vendor
 .env
+/api/storage/app
+database.sqlite

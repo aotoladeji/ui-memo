@@ -1,7 +1,7 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FileText, Upload } from 'lucide-react';
-import { api, errorText, USE_MOCK } from '@/shared/api';
+import { api, errorText } from '@/shared/api';
 import { useAuth } from '@/features/auth/authStore';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
 import { measureFile } from '@/features/memo-viewer/store/loadDocument';
@@ -16,7 +16,7 @@ type Mode = 'template' | 'upload';
 export default function ComposePage() {
   useDocumentTitle('New memo');
   const nav = useNavigate(); const me = useAuth((s) => s.me)!;
-  const canTemplate = USE_MOCK || !!me.department_id; // Always enable in demo/presentation mode
+  const canTemplate = !!(me.department_id || me.unit_id);
   const [mode, setMode] = useState<Mode>('template');
   const [routing, setRouting] = useState<'internal_unit' | 'peer' | 'global'>('peer'); 
   const [priority, setPriority] = useState('normal');
@@ -30,24 +30,20 @@ export default function ComposePage() {
     office_line: '', 
     body: '',
     from_name: me.name,
-    from_staff_no: me.staff_no || 'DEMO001',
+    from_staff_no: me.staff_no || '',
     signature_name: me.name,
-    signature_title: me.title || 'Staff Member',
-    signature_unit: me.unit_name || 'ICT Unit'
+    signature_title: me.title || '',
+    signature_unit: me.unit_name || ''
   });
-  const [referenceNumber, setReferenceNumber] = useState(() => {
-    const year = new Date().getFullYear();
-    const seq = String(Math.floor(Math.random() * 9999) + 1).padStart(4, '0');
-    return `UI/CODE/${year}/${seq}`;
-  });
+  const [referenceNumber, setReferenceNumber] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const canGlobal = USE_MOCK || me.role === 'super_admin' || me.can_send_global_broadcast; // Always enable in demo/presentation mode
+  const canGlobal = me.role === 'super_admin' || me.can_send_global_broadcast;
 
   const preview: MemoTemplate = useMemo(() => ({
     v: 1, 
-    department_id: me.department_id ?? 1,
-    department_name: me.unit_name || me.department_name || me.faculty_name || 'University of Ibadan', 
+    department_id: me.department_id ?? null,
+    department_name: me.department_name || me.unit_name || me.faculty_name || 'University of Ibadan', 
     office_line: f.office_line,
     from_name: f.from_name, 
     from_staff_no: f.from_staff_no, 
@@ -58,7 +54,7 @@ export default function ComposePage() {
     subject: f.subject, 
     body: f.body,
     signature: { name: f.signature_name, title: f.signature_title, unit: f.signature_unit },
-    reference_number: referenceNumber,
+    reference_number: referenceNumber || undefined,
   }), [f, me, referenceNumber]);
   const pages = paginate(f.body).length;
 
@@ -70,8 +66,8 @@ export default function ComposePage() {
         const n = templatePageCount(f.body);
         id = (await api.post('/memos', { kind: 'template', subject: f.subject, routing_type: routing, priority, page_count: n, page_dims: pageDims(n),
           template: { 
-            department_id: me.department_id ?? 1,
-            department_name: me.unit_name || me.department_name || me.faculty_name || 'University of Ibadan',
+            department_id: me.department_id ?? null,
+            department_name: me.department_name || me.unit_name || me.faculty_name || 'University of Ibadan',
             to: f.to, 
             thru: f.thru,
             cc: f.cc,
@@ -83,27 +79,31 @@ export default function ComposePage() {
             signature_name: f.signature_name,
             signature_title: f.signature_title,
             signature_unit: f.signature_unit,
-            reference_number: referenceNumber
+            reference_number: referenceNumber || undefined,
           } })).data.id;
       } else {
         if (!file) return;
-        const m = await measureFile(file); 
+        const allowedTypes = new Set(['application/pdf', 'image/png', 'image/jpeg']);
+        if (!allowedTypes.has(file.type)) {
+          setErr('Only PDF, PNG, and JPEG files are supported. Word documents (.doc, .docx) must be exported to PDF first.');
+          setBusy(false);
+          return;
+        }
+        const m = await measureFile(file);
         const fd = new FormData();
-        fd.append('subject', f.subject); 
-        fd.append('routing_type', routing); 
-        fd.append('priority', priority); 
-        fd.append('file', file); 
-        
-        // Only include dimensions if client-side measurement succeeded
-        // For Word docs, backend will determine dimensions after conversion
+        fd.append('subject', f.subject);
+        fd.append('routing_type', routing);
+        fd.append('priority', priority);
+        fd.append('file', file);
+
         if (m) {
           fd.append('page_count', String(m.pageCount));
-          m.dims.forEach((d, i) => { 
-            fd.append(`page_dims[${i}][w]`, String(d.w)); 
-            fd.append(`page_dims[${i}][h]`, String(d.h)); 
+          m.dims.forEach((d, i) => {
+            fd.append(`page_dims[${i}][w]`, String(d.w));
+            fd.append(`page_dims[${i}][h]`, String(d.h));
           });
         }
-        
+
         id = (await api.post('/memos', fd)).data.id;
       }
       nav(`/memos/${id}`);
@@ -122,7 +122,7 @@ export default function ComposePage() {
       <h1 className="mb-4 text-xl font-bold">New memo</h1>
       <div role="tablist" aria-label="Memo format" className="mb-5 flex flex-col gap-3 sm:flex-row">
         {tab('template', 'Use the university memo template', 'Official letterhead. Write the text; the header is filled in for you.', FileText)}
-        {tab('upload', 'Upload a document', 'PDF, Word (.doc, .docx), or image (up to 20 MB).', Upload)}
+        {tab('upload', 'Upload a document', 'PDF, PNG, or JPEG image (up to 20 MB).', Upload)}
       </div>
 
       <div className={`grid gap-6 ${mode === 'template' ? 'lg:grid-cols-[minmax(0,1fr)_420px]' : 'max-w-xl'}`}>
@@ -138,8 +138,19 @@ export default function ComposePage() {
           ) : (
             <>
               <label className="block text-sm font-bold">Subject<input className="field mt-1" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} required maxLength={255} /></label>
-              <label className="block text-sm font-bold">Document (PDF, Word, or image, up to 20 MB)
-                <input className="field mt-1" type="file" accept="application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg" onChange={(e) => setFile(e.target.files?.[0] ?? null)} required /></label>
+              <label className="block text-sm font-bold">Document (PDF, PNG, or JPG, up to 20 MB)
+                <input className="field mt-1" type="file" accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg" onChange={(e) => {
+                  const chosen = e.target.files?.[0] ?? null;
+                  if (chosen && !['application/pdf', 'image/png', 'image/jpeg'].includes(chosen.type)) {
+                    setErr('Only PDF, PNG, and JPEG files are supported. Word documents (.doc, .docx) must be exported to PDF first.');
+                    setFile(null);
+                    e.target.value = '';
+                    return;
+                  }
+                  setErr('');
+                  setFile(chosen);
+                }} required /></label>
+              <p className="text-xs text-ink-soft">Word documents (.doc, .docx) are not supported directly — please export to PDF first.</p>
               <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
                 <div className="flex items-start gap-3">
                   <div className="rounded-full bg-blue-600 px-2 py-1 text-xs font-bold text-white">
