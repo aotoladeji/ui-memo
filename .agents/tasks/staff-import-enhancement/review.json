@@ -1,0 +1,39 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "title": "Password Validation Mismatch Between Frontend and Backend",
+      "severity": "blocker",
+      "files": [
+        "api/app/Http/Controllers/Api/V1/AuthController.php:19-21",
+        "web/src/features/auth/PasswordChangePage.tsx:29-45"
+      ],
+      "issue": "Backend only validates min:10|confirmed but frontend promises uppercase, lowercase, numbers, and special characters. Users can bypass frontend validation via direct API calls.",
+      "consequence": "Users can set weak passwords like 'aaaaaaaaaa' via API, violating security promise and creating vulnerability.",
+      "fix": "Add Laravel validation rules to backend: regex:/[A-Z]/, regex:/[a-z]/, regex:/[0-9]/, regex:/[^A-Za-z0-9]/ to match frontend requirements."
+    },
+    {
+      "title": "Missing Backend Middleware for Password Change Enforcement",
+      "severity": "blocker",
+      "files": [
+        "api/routes/api.php",
+        "Missing: api/app/Http/Middleware/RequirePasswordChange.php"
+      ],
+      "issue": "Task requires 'Middleware RequirePasswordChange.php that checks must_change_password on protected routes' but this middleware does not exist. No backend enforcement prevents users with must_change_password=true from accessing protected API endpoints.",
+      "consequence": "Users can login with default password UI@2026, receive token, and access all protected endpoints without ever changing password, defeating the forced password change security requirement.",
+      "fix": "Create RequirePasswordChange middleware that blocks access to all routes except /auth/change-password when must_change_password is true. Apply to all protected routes."
+    },
+    {
+      "title": "Frontend Allows Manual Navigation Past Password Change Requirement",
+      "severity": "blocker",
+      "files": [
+        "web/src/app/guards.tsx",
+        "web/src/features/auth/LoginPage.tsx:11-15"
+      ],
+      "issue": "Only LoginPage useEffect redirects to /change-password. RequireAuth guard does not check mustChangePassword flag. Users can manually navigate to /inbox or any route after login without changing password.",
+      "consequence": "After login redirect to /change-password, users can type /inbox in address bar and access full application without changing default password.",
+      "fix": "Update RequireAuth guard to check mustChangePassword state and redirect to /change-password if true and current path is not /change-password."
+    }
+  ],
+  "reviewDoc": "c:\\xampp\\htdocs\\ui-memo\\.agents\\tasks\\staff-import-enhancement\\review.md"
+}

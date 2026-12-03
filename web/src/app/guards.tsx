@@ -5,8 +5,17 @@ import type { Role } from '@/shared/types';
 
 /** Sends signed-out visitors to /login and remembers where they were going. */
 export function RequireAuth({ children }: { children?: ReactNode }) {
-  const me = useAuth((s) => s.me); const loc = useLocation();
+  const me = useAuth((s) => s.me);
+  const mustChangePassword = useAuth((s) => s.mustChangePassword);
+  const loc = useLocation();
+  
   if (!me) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
+  
+  // If password must be changed and user is not on the change-password page
+  if (mustChangePassword && loc.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
+  }
+  
   return <>{children ?? <Outlet />}</>;
 }
 

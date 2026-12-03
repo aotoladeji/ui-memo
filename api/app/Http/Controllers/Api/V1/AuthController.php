@@ -25,7 +25,16 @@ class AuthController extends Controller
     {
         $d = $r->validate([
             'current_password' => 'required|string',
-            'new_password' => 'required|string|min:10|confirmed',
+            'new_password' => [
+                'required',
+                'string',
+                'min:10',
+                'confirmed',
+                'regex:/[A-Z]/',      // at least one uppercase
+                'regex:/[a-z]/',      // at least one lowercase
+                'regex:/[0-9]/',      // at least one number
+                'regex:/[^A-Za-z0-9]/', // at least one special character
+            ],
         ]);
 
         $user = $r->user();
