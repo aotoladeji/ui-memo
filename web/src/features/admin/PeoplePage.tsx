@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/shared/api';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
 import { Dialog } from '@/shared/ui';
-import { Upload, UserPlus } from 'lucide-react';
+import { Upload, UserPlus, Pencil, Trash2 } from 'lucide-react';
 
-interface Row { id: number; name: string; staff_no: string; title: string | null; role: string; position: string | null; is_active: boolean; unit?: { name: string } }
+interface Row { id: number; name: string; staff_no: string; email: string; title: string | null; role: string; position: string | null; is_active: boolean; is_executive: boolean; can_send_global_broadcast: boolean; unit_id: number; unit?: { id: number; name: string } }
 interface PreviewRow { row: number; data: { staff_no: string; name: string; email: string; title: string; faculty: string; department: string; designation: string; category: string } }
 interface ImportResult { success: boolean; preview?: PreviewRow[]; total?: number; message?: string; imported?: number; failed?: number; errors?: any[]; mapping?: { faculties_created: string[]; departments_created: string[]; units_created: string[] } }
 
@@ -17,6 +17,9 @@ export default function PeoplePage() {
   const [q, setQ] = useState('');
   const [showImportModal, setShowImportModal] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [selectedUser, setSelectedUser] = useState<Row | null>(null);
   const [previewData, setPreviewData] = useState<PreviewRow[] | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   
@@ -78,6 +81,35 @@ export default function PeoplePage() {
     setImportResult(null);
   };
 
+  const handleEditClick = (user: Row) => {
+    setSelectedUser(user);
+    setShowEditModal(true);
+  };
+
+  const handleDeleteClick = (user: Row) => {
+    setSelectedUser(user);
+    setShowDeleteDialog(true);
+  };
+
+  const deleteMutation = useMutation({
+    mutationFn: async (userId: number) => api.delete(`/admin/users/${userId}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-people'] });
+      setShowDeleteDialog(false);
+      setSelectedUser(null);
+      alert('Staff member deleted successfully');
+    },
+    onError: (error: any) => {
+      alert(error.response?.data?.message || 'Failed to delete user');
+    },
+  });
+
+  const handleDeleteConfirm = () => {
+    if (selectedUser) {
+      deleteMutation.mutate(selectedUser.id);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-4xl p-4 sm:p-6">
       <div className="mb-6 flex items-center justify-between">
@@ -110,6 +142,7 @@ export default function PeoplePage() {
               <th className="p-3">Position</th>
               <th className="p-3">Unit</th>
               <th className="p-3">Status</th>
+              <th className="p-3 text-center">Actions</th>
             </tr>
           </thead>
           <tbody>{data?.map((u) => (
@@ -120,6 +153,24 @@ export default function PeoplePage() {
               <td className="p-3">{u.position ? POSITION[u.position] ?? u.position : '—'}</td>
               <td className="p-3">{u.unit?.name ?? '—'}</td>
               <td className="p-3">{u.is_active ? 'Active' : 'Inactive'}</td>
+              <td className="p-3">
+                <div className="flex items-center justify-center gap-2">
+                  <button
+                    onClick={() => handleEditClick(u)}
+                    className="p-2 text-brand-600 hover:bg-brand-50 rounded-lg transition-colors"
+                    title="Edit staff member"
+                  >
+                    <Pencil size={18} />
+                  </button>
+                  <button
+                    onClick={() => handleDeleteClick(u)}
+                    className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                    title="Delete staff member"
+                  >
+                    <Trash2 size={18} />
+                  </button>
+                </div>
+              </td>
             </tr>))}</tbody>
         </table>
       </div>
@@ -227,6 +278,55 @@ export default function PeoplePage() {
       </Dialog>
 
       <CreateStaffModal open={showCreateModal} onClose={() => setShowCreateModal(false)} />
+      
+      <EditStaffModal 
+        open={showEditModal} 
+        onClose={() => {
+          setShowEditModal(false);
+          setSelectedUser(null);
+        }} 
+        user={selectedUser}
+      />
+
+      <Dialog 
+        open={showDeleteDialog} 
+        onClose={() => {
+          setShowDeleteDialog(false);
+          setSelectedUser(null);
+        }} 
+        title="Delete Staff Member"
+      >
+        <div className="space-y-4">
+          <div className="rounded-lg bg-red-50 p-4 border border-red-200">
+            <p className="text-red-900 font-medium">
+              Are you sure you want to delete <strong>{selectedUser?.name}</strong>?
+            </p>
+            <p className="text-red-700 text-sm mt-2">
+              This will deactivate the user account. The user will no longer be able to log in.
+            </p>
+          </div>
+          
+          <div className="flex gap-3">
+            <button
+              onClick={handleDeleteConfirm}
+              disabled={deleteMutation.isPending}
+              className="flex-1 px-4 py-2.5 bg-red-600 text-white font-semibold rounded-lg hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
+            </button>
+            <button
+              onClick={() => {
+                setShowDeleteDialog(false);
+                setSelectedUser(null);
+              }}
+              disabled={deleteMutation.isPending}
+              className="flex-1 px-4 py-2.5 bg-white text-ink font-semibold border-2 border-surface-line rounded-lg hover:bg-surface focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 transition-all"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }
@@ -403,6 +503,223 @@ function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => voi
               <>
                 <UserPlus size={20} />
                 Create Staff
+              </>
+            )}
+          </button>
+          <button 
+            type="button" 
+            onClick={onClose} 
+            className="flex-1 px-5 py-3 bg-white text-ink font-semibold border-2 border-surface-line rounded-lg hover:bg-surface hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 transition-all duration-200"
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function EditStaffModal({ open, onClose, user }: { open: boolean; onClose: () => void; user: Row | null }) {
+  const queryClient = useQueryClient();
+  const [formData, setFormData] = useState({
+    staff_no: '', name: '', email: '', title: '', unit_id: '', role: 'staff', position: '', is_executive: false, can_send_global_broadcast: false,
+  });
+
+  // Update form data when user prop changes
+  useEffect(() => {
+    if (user && open) {
+      setFormData({
+        staff_no: user.staff_no || '',
+        name: user.name || '',
+        email: user.email || '',
+        title: user.title || '',
+        unit_id: user.unit_id?.toString() || '',
+        role: user.role || 'staff',
+        position: user.position || '',
+        is_executive: user.is_executive || false,
+        can_send_global_broadcast: user.can_send_global_broadcast || false,
+      });
+    }
+  }, [user, open]);
+
+  const { data: units } = useQuery({
+    queryKey: ['units'],
+    queryFn: async () => (await api.get<{ data: any[] }>('/admin/org')).data.data.flatMap((f: any) => f.departments.flatMap((d: any) => d.units)),
+    enabled: open,
+  });
+
+  const { data: currentUser } = useQuery({
+    queryKey: ['auth-me'],
+    queryFn: async () => (await api.get('/auth/me')).data,
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: async (data: any) => api.patch(`/admin/users/${user?.id}`, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-people'] });
+      onClose();
+      alert('Staff member updated successfully');
+    },
+    onError: (error: any) => {
+      alert(error.response?.data?.message || 'Failed to update user');
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateMutation.mutate(formData);
+  };
+
+  const isSuperAdmin = currentUser?.role === 'super_admin';
+
+  if (!user) return null;
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Edit Staff Member">
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-1.5">Staff Number <span className="text-red-600">*</span></label>
+            <input 
+              type="text" 
+              required 
+              value={formData.staff_no} 
+              onChange={(e) => setFormData({ ...formData, staff_no: e.target.value })} 
+              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors"
+              placeholder="e.g., 28434"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-1.5">Title</label>
+            <input 
+              type="text" 
+              value={formData.title} 
+              onChange={(e) => setFormData({ ...formData, title: e.target.value })} 
+              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors" 
+              placeholder="e.g., Professor, Dr, Mr, Mrs" 
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-semibold text-ink mb-1.5">Full Name <span className="text-red-600">*</span></label>
+          <input 
+            type="text" 
+            required 
+            value={formData.name} 
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })} 
+            className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors" 
+            placeholder="Enter full name"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-semibold text-ink mb-1.5">Email Address <span className="text-red-600">*</span></label>
+          <input 
+            type="email" 
+            required 
+            value={formData.email} 
+            onChange={(e) => setFormData({ ...formData, email: e.target.value })} 
+            className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors" 
+            placeholder="email@ui.edu.ng"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-semibold text-ink mb-1.5">Unit <span className="text-red-600">*</span></label>
+          <select 
+            required 
+            value={formData.unit_id} 
+            onChange={(e) => setFormData({ ...formData, unit_id: e.target.value })} 
+            className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
+          >
+            <option value="">Select a unit</option>
+            {units?.map((u: any) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-1.5">Role <span className="text-red-600">*</span></label>
+            <select 
+              required 
+              value={formData.role} 
+              onChange={(e) => setFormData({ ...formData, role: e.target.value })} 
+              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
+            >
+              <option value="staff">Staff</option>
+              <option value="unit_head">Unit Head</option>
+              {isSuperAdmin && <option value="admin">Admin</option>}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-1.5">Position</label>
+            <select 
+              value={formData.position} 
+              onChange={(e) => setFormData({ ...formData, position: e.target.value })} 
+              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
+            >
+              <option value="">None</option>
+              <option value="HOD">Head of Department</option>
+              <option value="Dean">Dean</option>
+              <option value="VC">Vice-Chancellor</option>
+              <option value="DVC">Deputy Vice-Chancellor</option>
+              <option value="Registrar">Registrar</option>
+              <option value="Bursar">Bursar</option>
+              <option value="Director">Director</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 p-3 bg-surface rounded-lg border border-surface-line">
+            <input 
+              type="checkbox" 
+              id="edit_is_executive" 
+              checked={formData.is_executive} 
+              onChange={(e) => setFormData({ ...formData, is_executive: e.target.checked })} 
+              className="w-4 h-4 text-brand-600 border-gray-300 rounded focus:ring-brand-500"
+            />
+            <label htmlFor="edit_is_executive" className="text-sm font-medium text-ink cursor-pointer">
+              Executive Member
+            </label>
+          </div>
+
+          {isSuperAdmin && (
+            <div className="flex items-center gap-2 p-3 bg-amber-50 rounded-lg border border-amber-200">
+              <input 
+                type="checkbox" 
+                id="edit_can_send_global_broadcast" 
+                checked={formData.can_send_global_broadcast} 
+                onChange={(e) => setFormData({ ...formData, can_send_global_broadcast: e.target.checked })} 
+                className="w-4 h-4 text-amber-600 border-gray-300 rounded focus:ring-amber-500"
+              />
+              <label htmlFor="edit_can_send_global_broadcast" className="text-sm font-medium text-amber-900 cursor-pointer">
+                Can Send Global Broadcast (SuperAdmin Only)
+              </label>
+            </div>
+          )}
+        </div>
+
+        <div className="flex gap-3 pt-2">
+          <button 
+            type="submit" 
+            className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-r from-brand-600 to-brand-700 text-white font-semibold rounded-lg shadow-md hover:shadow-lg hover:from-brand-700 hover:to-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed" 
+            disabled={updateMutation.isPending}
+          >
+            {updateMutation.isPending ? (
+              <>
+                <svg className="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                Updating...
+              </>
+            ) : (
+              <>
+                <Pencil size={20} />
+                Update Staff
               </>
             )}
           </button>

@@ -50,11 +50,47 @@ class UserAdminController extends Controller
     public function update(Request $r, User $user)
     {
         abort_unless($this->scope->canUser($r->user(), $user), 403);
-        $d = $r->validate(['name' => 'sometimes|max:160', 'title' => 'nullable|max:120', 'unit_id' => 'sometimes|exists:units,id',
-                           'is_active' => 'boolean', 'is_executive' => 'boolean', 'password' => 'sometimes|min:10']);
-        if (isset($d['unit_id'])) abort_unless($this->scope->canUnit($r->user(), \App\Models\Unit::findOrFail($d['unit_id'])), 403);
+        $d = $r->validate([
+            'name' => 'sometimes|max:160', 
+            'title' => 'nullable|max:120', 
+            'email' => 'sometimes|email|unique:users,email,' . $user->id,
+            'staff_no' => 'sometimes|max:30|unique:users,staff_no,' . $user->id,
+            'unit_id' => 'sometimes|exists:units,id',
+            'is_active' => 'boolean', 
+            'is_executive' => 'boolean',
+            'can_send_global_broadcast' => 'boolean',
+            'password' => 'sometimes|min:10',
+            'role' => 'sometimes|in:admin,unit_head,staff',
+            'position' => 'nullable|in:HOD,Dean,VC,DVC,Registrar,Bursar,Director',
+        ]);
+        
+        $actor = $r->user();
+        // Only SuperAdmin can assign admin role or modify can_send_global_broadcast
+        if (isset($d['role']) && $d['role'] === 'admin' && !$actor->isSuperAdmin()) {
+            abort(403, 'Only SuperAdmin can assign Admin role.');
+        }
+        if (isset($d['can_send_global_broadcast']) && !$actor->isSuperAdmin()) {
+            abort(403, 'Only SuperAdmin can modify global broadcast permission.');
+        }
+        
+        if (isset($d['unit_id'])) abort_unless($this->scope->canUnit($actor, \App\Models\Unit::findOrFail($d['unit_id'])), 403);
+        
+        // Handle role separately as it's guarded
+        if (isset($d['role'])) {
+            $user->role = $d['role'];
+            unset($d['role']);
+        }
+        
+        // Handle position separately as it's guarded
+        if (array_key_exists('position', $d)) {
+            $user->position = $d['position'];
+            unset($d['position']);
+        }
+        
         $user->update($d);
-        return $user;
+        $user->save();
+        
+        return $user->fresh();
     }
 
     public function destroy(Request $r, User $user)
