@@ -118,7 +118,7 @@ class UserAdminController extends Controller
         ]);
 
         $importer = new UsersImport();
-        $result = $importer->process($r->input('preview'));
+        $result = $importer->process($r->input('preview'), $r->user());
 
         return response()->json($result);
     }

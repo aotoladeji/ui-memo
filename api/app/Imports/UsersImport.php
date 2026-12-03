@@ -74,81 +74,119 @@ class UsersImport
         }
     }
 
-    public function process(array $previewData): array
+    public function process(array $previewData, User $actor): array
     {
         $imported = 0;
         $failed = 0;
         $errors = [];
 
-        foreach ($previewData as $item) {
-            $row = $item['row'];
-            $data = $item['data'];
+        \Illuminate\Support\Facades\DB::beginTransaction();
+        
+        try {
+            foreach ($previewData as $item) {
+                $row = $item['row'];
+                $data = $item['data'];
 
-            // Validate
-            $validator = Validator::make($data, [
-                'staff_no' => 'required|max:30|unique:users,staff_no',
-                'name' => 'required|max:160',
-                'email' => 'required|email|unique:users,email',
-                'title' => 'nullable|max:120',
-                'unit' => 'required',
-                'role' => ['required', Rule::in(['admin', 'unit_head', 'staff'])],
-                'position' => ['nullable', Rule::in(['HOD', 'Dean', 'VC', 'DVC', 'Registrar', 'Bursar', 'Director'])],
-            ]);
-
-            if ($validator->fails()) {
-                $failed++;
-                $errors[] = [
-                    'row' => $row,
-                    'data' => $data,
-                    'errors' => $validator->errors()->all(),
-                ];
-                continue;
-            }
-
-            // Find unit by name or code
-            $unit = Unit::where('name', $data['unit'])
-                ->orWhere('code', $data['unit'])
-                ->first();
-
-            if (!$unit) {
-                $failed++;
-                $errors[] = [
-                    'row' => $row,
-                    'data' => $data,
-                    'errors' => ["Unit '{$data['unit']}' not found"],
-                ];
-                continue;
-            }
-
-            try {
-                $user = new User([
-                    'staff_no' => $data['staff_no'],
-                    'name' => $data['name'],
-                    'email' => $data['email'],
-                    'title' => $data['title'] ?: null,
-                    'unit_id' => $unit->id,
-                    'password' => Hash::make($data['staff_no']), // Default password is staff_no
+                // Validate
+                $validator = Validator::make($data, [
+                    'staff_no' => 'required|max:30|unique:users,staff_no',
+                    'name' => 'required|max:160',
+                    'email' => 'required|email|unique:users,email',
+                    'title' => 'nullable|max:120',
+                    'unit' => 'required',
+                    'role' => ['required', Rule::in(['admin', 'unit_head', 'staff'])],
+                    'position' => ['nullable', Rule::in(['HOD', 'Dean', 'VC', 'DVC', 'Registrar', 'Bursar', 'Director'])],
                 ]);
-                $user->role = $data['role'];
-                $user->position = $data['position'] ?: null;
-                $user->save();
 
-                $imported++;
-            } catch (\Exception $e) {
-                $failed++;
-                $errors[] = [
-                    'row' => $row,
-                    'data' => $data,
-                    'errors' => [$e->getMessage()],
+                if ($validator->fails()) {
+                    $failed++;
+                    $errors[] = [
+                        'row' => $row,
+                        'data' => $data,
+                        'errors' => $validator->errors()->all(),
+                    ];
+                    continue;
+                }
+
+                // Check super admin privilege for creating admin users
+                if ($data['role'] === 'admin' && !$actor->isSuperAdmin()) {
+                    $failed++;
+                    $errors[] = [
+                        'row' => $row,
+                        'data' => $data,
+                        'errors' => ['Only SuperAdmin can create Admin users'],
+                    ];
+                    continue;
+                }
+
+                // Find unit by name or code (case-insensitive)
+                $unit = Unit::whereRaw('LOWER(name) = ?', [strtolower($data['unit'])])
+                    ->orWhereRaw('LOWER(code) = ?', [strtolower($data['unit'])])
+                    ->first();
+
+                if (!$unit) {
+                    $failed++;
+                    $errors[] = [
+                        'row' => $row,
+                        'data' => $data,
+                        'errors' => ["Unit '{$data['unit']}' not found"],
+                    ];
+                    continue;
+                }
+
+                try {
+                    $user = new User([
+                        'staff_no' => $data['staff_no'],
+                        'name' => $data['name'],
+                        'email' => $data['email'],
+                        'title' => $data['title'] ?: null,
+                        'unit_id' => $unit->id,
+                        'password' => $data['staff_no'], // Default password is staff_no, Laravel's cast handles hashing
+                    ]);
+                    $user->role = $data['role'];
+                    $user->position = $data['position'] ?: null;
+                    $user->save();
+
+                    $imported++;
+                } catch (\Exception $e) {
+                    $failed++;
+                    $errors[] = [
+                        'row' => $row,
+                        'data' => $data,
+                        'errors' => [$e->getMessage()],
+                    ];
+                }
+            }
+
+            // If any failed, rollback all changes
+            if ($failed > 0) {
+                \Illuminate\Support\Facades\DB::rollBack();
+                return [
+                    'success' => false,
+                    'message' => 'Import cancelled due to errors. No records were imported.',
+                    'imported' => 0,
+                    'failed' => $failed,
+                    'errors' => $errors,
                 ];
             }
-        }
 
-        return [
-            'success' => true,
-            'imported' => $imported,
-            'failed' => $failed,
-            'errors' => $errors,
-        ];
+            \Illuminate\Support\Facades\DB::commit();
+            
+            return [
+                'success' => true,
+                'imported' => $imported,
+                'failed' => 0,
+                'errors' => [],
+            ];
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\DB::rollBack();
+            return [
+                'success' => false,
+                'message' => 'Import failed: ' . $e->getMessage(),
+                'imported' => 0,
+                'failed' => count($previewData),
+                'errors' => [],
+            ];
+        }
     }
 }
