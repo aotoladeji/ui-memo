@@ -1,0 +1,11 @@
+staff_no,name,email,title,unit,role,position
+STAFF001,John Doe,john.doe@university.edu,Dr,Computer Science,staff,HOD
+STAFF002,Jane Smith,jane.smith@university.edu,Prof,Mathematics,unit_head,
+STAFF003,Bob Johnson,bob.johnson@university.edu,Mr,Physics,staff,
+ADMIN001,Alice Brown,alice.brown@university.edu,Prof,Engineering,admin,Dean
+STAFF004,Charlie Wilson,charlie.w@university.edu,Dr,Chemistry,staff,
+STAFF005,Diana Martinez,diana.m@university.edu,Prof,Biology,unit_head,Director
+VC001,Edward Thompson,edward.t@university.edu,Prof,Administration,admin,VC
+REG001,Fiona Davis,fiona.d@university.edu,Mrs,Registry,admin,Registrar
+BUR001,George Anderson,george.a@university.edu,Mr,Bursary,admin,Bursar
+DVC001,Helen Taylor,helen.t@university.edu,Prof,Administration,admin,DVC
