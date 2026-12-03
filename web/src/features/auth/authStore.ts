@@ -3,18 +3,19 @@ import { api, UNAUTHORIZED_EVENT } from '@/shared/api';
 import type { Me } from '@/shared/types';
 
 interface AuthState {
-  me: Me | null; ready: boolean;
+  me: Me | null; ready: boolean; mustChangePassword: boolean;
   login: (email: string, password: string) => Promise<void>;
   load: () => Promise<void>;
   logout: () => Promise<void>;
+  clearPasswordChangeFlag: () => void;
 }
 
 export const useAuth = create<AuthState>((set) => ({
-  me: null, ready: false,
+  me: null, ready: false, mustChangePassword: false,
   login: async (email, password) => {
     const { data } = await api.post('/auth/login', { email, password });
     localStorage.setItem('ui_memo_token', data.token);
-    set({ me: data.user, ready: true });
+    set({ me: data.user, ready: true, mustChangePassword: data.must_change_password || false });
   },
   load: async () => {
     if (!localStorage.getItem('ui_memo_token')) return set({ ready: true });
@@ -24,8 +25,9 @@ export const useAuth = create<AuthState>((set) => ({
   logout: async () => {
     try { await api.post('/auth/logout'); } catch { /* token may already be invalid */ }
     localStorage.removeItem('ui_memo_token');
-    set({ me: null });
+    set({ me: null, mustChangePassword: false });
   },
+  clearPasswordChangeFlag: () => set({ mustChangePassword: false }),
 }));
 
 if (typeof window !== 'undefined') window.addEventListener(UNAUTHORIZED_EVENT, () => useAuth.setState({ me: null }));

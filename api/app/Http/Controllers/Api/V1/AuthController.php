@@ -14,12 +14,29 @@ class AuthController extends Controller
         $d = $r->validate(['email' => 'required|email', 'password' => 'required|string']);
         $u = User::where('email', $d['email'])->where('is_active', 1)->first();
         abort_unless($u && Hash::check($d['password'], $u->password), 422, 'Email or password is incorrect.');
-        return ['token' => $u->createToken('spa')->plainTextToken, 'user' => $this->shape($u)];
+        return ['token' => $u->createToken('spa')->plainTextToken, 'user' => $this->shape($u), 'must_change_password' => (bool)$u->must_change_password];
     }
 
     public function me(Request $r) { return $this->shape($r->user()); }
 
     public function logout(Request $r) { $r->user()->currentAccessToken()->delete(); return response()->noContent(); }
+
+    public function changePassword(Request $r)
+    {
+        $d = $r->validate([
+            'current_password' => 'required|string',
+            'new_password' => 'required|string|min:10|confirmed',
+        ]);
+
+        $user = $r->user();
+        abort_unless(Hash::check($d['current_password'], $user->password), 422, 'Current password is incorrect.');
+        
+        $user->password = $d['new_password'];
+        $user->must_change_password = false;
+        $user->save();
+
+        return ['message' => 'Password changed successfully', 'user' => $this->shape($user)];
+    }
 
     private function shape(User $u): array
     {

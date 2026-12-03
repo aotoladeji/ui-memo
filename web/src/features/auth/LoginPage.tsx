@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './authStore';
 import { errorText } from '@/shared/api';
@@ -8,14 +8,27 @@ export default function LoginPage() {
   useDocumentTitle('Sign in');
   const nav = useNavigate(); const loc = useLocation();
   const from = (loc.state as { from?: string } | null)?.from ?? '/inbox';
-  const { me, login } = useAuth();
+  const { me, mustChangePassword, login } = useAuth();
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  if (me) return <Navigate to={from} replace />;
+  
+  useEffect(() => {
+    if (me && mustChangePassword) {
+      nav('/change-password', { replace: true });
+    }
+  }, [me, mustChangePassword, nav]);
+  
+  if (me && !mustChangePassword) return <Navigate to={from} replace />;
 
   const go = async (e: string, p: string) => {
     setBusy(true); setErr('');
-    try { await login(e, p); nav(from, { replace: true }); } catch (x) { setErr(errorText(x)); } finally { setBusy(false); }
+    try { 
+      await login(e, p);
+      // Navigation is handled by useEffect above if password change is needed
+      if (!useAuth.getState().mustChangePassword) {
+        nav(from, { replace: true });
+      }
+    } catch (x) { setErr(errorText(x)); } finally { setBusy(false); }
   };
   const submit = (e: FormEvent) => { e.preventDefault(); void go(email, password); };
 

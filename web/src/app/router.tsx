@@ -5,6 +5,7 @@ import AppLayout from './layouts/AppLayout';
 import { RequireAuth, RequireRole } from './guards';
 import { NotFound, RouteError } from './pages';
 import LoginPage from '@/features/auth/LoginPage';
+import PasswordChangePage from '@/features/auth/PasswordChangePage';
 
 // Code-split: the heavy viewer (pdf.js + Fabric) loads only when a memo is opened.
 const MemoListPage = lazy(() => import('@/features/inbox/MemoListPage'));
@@ -16,6 +17,7 @@ const PermissionManager = lazy(() => import('@/features/permissions/PermissionMa
 
 /**
  *  /login
+ *  /change-password
  *  /inbox  /sent  /drafts
  *  /memos/new          compose
  *  /memos/:id          viewer + editor
@@ -27,6 +29,7 @@ export const routes: RouteObject[] = [
     element: <Root />, errorElement: <RouteError />,
     children: [
       { path: '/login', element: <LoginPage /> },
+      { path: '/change-password', element: <RequireAuth />, children: [{ index: true, element: <PasswordChangePage /> }] },
       {
         element: <RequireAuth />,
         children: [{

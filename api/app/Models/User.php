@@ -13,7 +13,7 @@ class User extends Authenticatable
     protected $guarded = ['id', 'can_send_global_broadcast', 'role', 'position'];   // never mass-assignable
     protected $hidden = ['password', 'remember_token'];
     protected $casts = ['is_executive' => 'boolean', 'is_active' => 'boolean',
-                        'can_send_global_broadcast' => 'boolean', 'password' => 'hashed'];
+                        'can_send_global_broadcast' => 'boolean', 'must_change_password' => 'boolean', 'password' => 'hashed'];
 
     public function unit() { return $this->belongsTo(Unit::class); }
     public function adminScopes() { return $this->hasMany(AdminScope::class); }

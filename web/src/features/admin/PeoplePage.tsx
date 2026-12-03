@@ -6,8 +6,8 @@ import { Dialog } from '@/shared/ui';
 import { Upload, UserPlus } from 'lucide-react';
 
 interface Row { id: number; name: string; staff_no: string; title: string | null; role: string; position: string | null; is_active: boolean; unit?: { name: string } }
-interface PreviewRow { row: number; data: { staff_no: string; name: string; email: string; title: string; unit: string; role: string; position: string } }
-interface ImportResult { success: boolean; preview?: PreviewRow[]; total?: number; message?: string; imported?: number; failed?: number; errors?: any[] }
+interface PreviewRow { row: number; data: { staff_no: string; name: string; email: string; title: string; faculty: string; department: string; designation: string; category: string } }
+interface ImportResult { success: boolean; preview?: PreviewRow[]; total?: number; message?: string; imported?: number; failed?: number; errors?: any[]; mapping?: { faculties_created: string[]; departments_created: string[]; units_created: string[] } }
 
 const ROLE: Record<string, string> = { super_admin: 'SuperAdmin', admin: 'Admin', unit_head: 'Unit Head', staff: 'Staff' };
 const POSITION: Record<string, string> = { HOD: 'Head of Department', Dean: 'Dean', VC: 'Vice-Chancellor', DVC: 'Deputy VC', Registrar: 'Registrar', Bursar: 'Bursar', Director: 'Director' };
@@ -80,14 +80,22 @@ export default function PeoplePage() {
 
   return (
     <div className="mx-auto max-w-4xl p-4 sm:p-6">
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-xl font-bold">People</h1>
-        <div className="flex gap-2">
-          <button onClick={() => setShowCreateModal(true)} className="btn-primary flex items-center gap-2">
-            <UserPlus size={18} /> Create Staff
+      <div className="mb-6 flex items-center justify-between">
+        <h1 className="text-2xl font-bold text-ink">People Management</h1>
+        <div className="flex gap-3">
+          <button 
+            onClick={() => setShowCreateModal(true)} 
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-brand-600 to-brand-700 text-white font-semibold rounded-lg shadow-md hover:shadow-lg hover:from-brand-700 hover:to-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-all duration-200 transform hover:-translate-y-0.5"
+          >
+            <UserPlus size={20} strokeWidth={2.5} /> 
+            <span>Create Staff</span>
           </button>
-          <button onClick={() => setShowImportModal(true)} className="btn flex items-center gap-2">
-            <Upload size={18} /> Import from Excel
+          <button 
+            onClick={() => setShowImportModal(true)} 
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-white text-brand-700 font-semibold border-2 border-brand-600 rounded-lg shadow-sm hover:bg-brand-50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-all duration-200"
+          >
+            <Upload size={20} strokeWidth={2.5} /> 
+            <span>Import from Excel</span>
           </button>
         </div>
       </div>
@@ -120,10 +128,10 @@ export default function PeoplePage() {
         <div className="space-y-4">
           <div className="rounded bg-brand-50 p-3 text-sm">
             <p className="font-semibold mb-2">Excel File Format:</p>
-            <p className="text-ink-soft">Required columns: <strong>staff_no, name, email, title, unit, role, position</strong></p>
-            <p className="text-ink-soft mt-1">Role values: admin, unit_head, staff</p>
-            <p className="text-ink-soft">Position values: HOD, Dean, VC, DVC, Registrar, Bursar, Director (optional)</p>
-            <p className="text-ink-soft mt-1">Unit: Use unit name or code. Default password will be the staff number.</p>
+            <p className="text-ink-soft">Expected columns: <strong>PF NUMBER, Staff Name, Email, Faculty, Dept</strong></p>
+            <p className="text-ink-soft mt-1">Optional columns: TITLE, Designation, Staff Category</p>
+            <p className="text-ink-soft mt-1">Faculty and Department will be auto-matched or created if they don't exist.</p>
+            <p className="text-ink-soft mt-1">Default password: <strong>UI@2026</strong> (users must change on first login)</p>
           </div>
 
           {!previewData && !importResult && (
@@ -147,8 +155,8 @@ export default function PeoplePage() {
                       <th className="p-2 text-left">Staff No</th>
                       <th className="p-2 text-left">Name</th>
                       <th className="p-2 text-left">Email</th>
-                      <th className="p-2 text-left">Role</th>
-                      <th className="p-2 text-left">Position</th>
+                      <th className="p-2 text-left">Faculty</th>
+                      <th className="p-2 text-left">Department</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -158,8 +166,8 @@ export default function PeoplePage() {
                         <td className="p-2">{item.data.staff_no}</td>
                         <td className="p-2">{item.data.name}</td>
                         <td className="p-2">{item.data.email}</td>
-                        <td className="p-2">{item.data.role}</td>
-                        <td className="p-2">{item.data.position || '—'}</td>
+                        <td className="p-2">{item.data.faculty || '—'}</td>
+                        <td className="p-2">{item.data.department || '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -180,6 +188,25 @@ export default function PeoplePage() {
                 <p className="font-semibold">Import Complete</p>
                 <p>Imported: {importResult.imported} | Failed: {importResult.failed}</p>
               </div>
+              
+              {importResult.mapping && importResult.success && (
+                <div className="rounded p-3 mb-3 bg-blue-50 text-blue-900">
+                  <p className="font-semibold mb-2">Organization Mapping:</p>
+                  {importResult.mapping.faculties_created.length > 0 && (
+                    <p className="text-sm">✓ Created {importResult.mapping.faculties_created.length} faculties: {importResult.mapping.faculties_created.join(', ')}</p>
+                  )}
+                  {importResult.mapping.departments_created.length > 0 && (
+                    <p className="text-sm">✓ Created {importResult.mapping.departments_created.length} departments: {importResult.mapping.departments_created.join(', ')}</p>
+                  )}
+                  {importResult.mapping.units_created.length > 0 && (
+                    <p className="text-sm">✓ Created {importResult.mapping.units_created.length} units: {importResult.mapping.units_created.join(', ')}</p>
+                  )}
+                  {importResult.mapping.faculties_created.length === 0 && importResult.mapping.departments_created.length === 0 && importResult.mapping.units_created.length === 0 && (
+                    <p className="text-sm">All organizations were matched to existing entries.</p>
+                  )}
+                </div>
+              )}
+
               {importResult.errors && importResult.errors.length > 0 && (
                 <div className="max-h-60 overflow-y-auto border border-surface-line rounded p-3">
                   <h4 className="font-semibold mb-2 text-red-900">Errors:</h4>
@@ -234,65 +261,158 @@ function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => voi
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="Create New Staff">
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="block text-sm font-semibold mb-1">Staff Number *</label>
-          <input type="text" required value={formData.staff_no} onChange={(e) => setFormData({ ...formData, staff_no: e.target.value })} className="field w-full" />
+    <Dialog open={open} onClose={onClose} title="Create New Staff Member">
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-1.5">Staff Number <span className="text-red-600">*</span></label>
+            <input 
+              type="text" 
+              required 
+              value={formData.staff_no} 
+              onChange={(e) => setFormData({ ...formData, staff_no: e.target.value })} 
+              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors"
+              placeholder="e.g., 28434"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-1.5">Title</label>
+            <input 
+              type="text" 
+              value={formData.title} 
+              onChange={(e) => setFormData({ ...formData, title: e.target.value })} 
+              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors" 
+              placeholder="e.g., Professor, Dr, Mr, Mrs" 
+            />
+          </div>
         </div>
+
         <div>
-          <label className="block text-sm font-semibold mb-1">Full Name *</label>
-          <input type="text" required value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} className="field w-full" />
+          <label className="block text-sm font-semibold text-ink mb-1.5">Full Name <span className="text-red-600">*</span></label>
+          <input 
+            type="text" 
+            required 
+            value={formData.name} 
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })} 
+            className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors" 
+            placeholder="Enter full name"
+          />
         </div>
+
         <div>
-          <label className="block text-sm font-semibold mb-1">Email *</label>
-          <input type="email" required value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="field w-full" />
+          <label className="block text-sm font-semibold text-ink mb-1.5">Email Address <span className="text-red-600">*</span></label>
+          <input 
+            type="email" 
+            required 
+            value={formData.email} 
+            onChange={(e) => setFormData({ ...formData, email: e.target.value })} 
+            className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors" 
+            placeholder="email@ui.edu.ng"
+          />
         </div>
+
         <div>
-          <label className="block text-sm font-semibold mb-1">Password * (min 10 characters)</label>
-          <input type="password" required minLength={10} value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} className="field w-full" />
+          <label className="block text-sm font-semibold text-ink mb-1.5">Password <span className="text-red-600">*</span></label>
+          <input 
+            type="password" 
+            required 
+            minLength={10} 
+            value={formData.password} 
+            onChange={(e) => setFormData({ ...formData, password: e.target.value })} 
+            className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors" 
+            placeholder="Minimum 10 characters"
+          />
+          <p className="text-xs text-ink-soft mt-1">Must be at least 10 characters long</p>
         </div>
+
         <div>
-          <label className="block text-sm font-semibold mb-1">Title</label>
-          <input type="text" value={formData.title} onChange={(e) => setFormData({ ...formData, title: e.target.value })} className="field w-full" placeholder="e.g. Professor, Dr, Mr, Mrs" />
-        </div>
-        <div>
-          <label className="block text-sm font-semibold mb-1">Unit *</label>
-          <select required value={formData.unit_id} onChange={(e) => setFormData({ ...formData, unit_id: e.target.value })} className="field w-full">
-            <option value="">Select Unit</option>
+          <label className="block text-sm font-semibold text-ink mb-1.5">Unit <span className="text-red-600">*</span></label>
+          <select 
+            required 
+            value={formData.unit_id} 
+            onChange={(e) => setFormData({ ...formData, unit_id: e.target.value })} 
+            className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
+          >
+            <option value="">Select a unit</option>
             {units?.map((u: any) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
         </div>
-        <div>
-          <label className="block text-sm font-semibold mb-1">Role *</label>
-          <select required value={formData.role} onChange={(e) => setFormData({ ...formData, role: e.target.value })} className="field w-full">
-            <option value="staff">Staff</option>
-            <option value="unit_head">Unit Head</option>
-            <option value="admin">Admin</option>
-          </select>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-1.5">Role <span className="text-red-600">*</span></label>
+            <select 
+              required 
+              value={formData.role} 
+              onChange={(e) => setFormData({ ...formData, role: e.target.value })} 
+              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
+            >
+              <option value="staff">Staff</option>
+              <option value="unit_head">Unit Head</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-1.5">Position</label>
+            <select 
+              value={formData.position} 
+              onChange={(e) => setFormData({ ...formData, position: e.target.value })} 
+              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
+            >
+              <option value="">None</option>
+              <option value="HOD">Head of Department</option>
+              <option value="Dean">Dean</option>
+              <option value="VC">Vice-Chancellor</option>
+              <option value="DVC">Deputy Vice-Chancellor</option>
+              <option value="Registrar">Registrar</option>
+              <option value="Bursar">Bursar</option>
+              <option value="Director">Director</option>
+            </select>
+          </div>
         </div>
-        <div>
-          <label className="block text-sm font-semibold mb-1">Position (Optional)</label>
-          <select value={formData.position} onChange={(e) => setFormData({ ...formData, position: e.target.value })} className="field w-full">
-            <option value="">None</option>
-            <option value="HOD">Head of Department</option>
-            <option value="Dean">Dean</option>
-            <option value="VC">Vice-Chancellor</option>
-            <option value="DVC">Deputy Vice-Chancellor</option>
-            <option value="Registrar">Registrar</option>
-            <option value="Bursar">Bursar</option>
-            <option value="Director">Director</option>
-          </select>
+
+        <div className="flex items-center gap-2 p-3 bg-surface rounded-lg border border-surface-line">
+          <input 
+            type="checkbox" 
+            id="is_executive" 
+            checked={formData.is_executive} 
+            onChange={(e) => setFormData({ ...formData, is_executive: e.target.checked })} 
+            className="w-4 h-4 text-brand-600 border-gray-300 rounded focus:ring-brand-500"
+          />
+          <label htmlFor="is_executive" className="text-sm font-medium text-ink cursor-pointer">
+            Executive Member
+          </label>
         </div>
-        <div className="flex items-center gap-2">
-          <input type="checkbox" id="is_executive" checked={formData.is_executive} onChange={(e) => setFormData({ ...formData, is_executive: e.target.checked })} />
-          <label htmlFor="is_executive" className="text-sm">Is Executive</label>
-        </div>
-        <div className="flex gap-2">
-          <button type="submit" className="btn-primary flex-1" disabled={createMutation.isPending}>
-            {createMutation.isPending ? 'Creating...' : 'Create Staff'}
+
+        <div className="flex gap-3 pt-2">
+          <button 
+            type="submit" 
+            className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-r from-brand-600 to-brand-700 text-white font-semibold rounded-lg shadow-md hover:shadow-lg hover:from-brand-700 hover:to-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed" 
+            disabled={createMutation.isPending}
+          >
+            {createMutation.isPending ? (
+              <>
+                <svg className="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                Creating...
+              </>
+            ) : (
+              <>
+                <UserPlus size={20} />
+                Create Staff
+              </>
+            )}
           </button>
-          <button type="button" onClick={onClose} className="btn flex-1">Cancel</button>
+          <button 
+            type="button" 
+            onClick={onClose} 
+            className="flex-1 px-5 py-3 bg-white text-ink font-semibold border-2 border-surface-line rounded-lg hover:bg-surface hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2 transition-all duration-200"
+          >
+            Cancel
+          </button>
         </div>
       </form>
     </Dialog>
