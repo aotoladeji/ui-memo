@@ -66,6 +66,8 @@ Route::prefix('v1')->group(function () {
                 Route::patch('users/{user}/permissions', [UserAdminController::class, 'permissions']);
                 Route::post('admins/{user}/scopes', [UserAdminController::class, 'assignScope']);
                 Route::delete('admins/{user}/scopes/{scope}', [UserAdminController::class, 'removeScope']);
+                Route::post('users/import-preview', [UserAdminController::class, 'importPreview']);
+                Route::post('users/import-process', [UserAdminController::class, 'importProcess']);
             });
         });
     });

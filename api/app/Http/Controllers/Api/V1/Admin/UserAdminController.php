@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Imports\UsersImport;
 use App\Models\{AdminScope, PermissionAuditLog, User};
 use App\Services\AdminScopeGuard;
 use Illuminate\Http\Request;
@@ -33,13 +34,15 @@ class UserAdminController extends Controller
             'staff_no' => 'required|max:30|unique:users', 'name' => 'required|max:160', 'email' => 'required|email|unique:users',
             'password' => 'required|min:10', 'unit_id' => 'required|exists:units,id', 'title' => 'nullable|max:120',
             'role' => 'required|in:admin,unit_head,staff', 'is_executive' => 'boolean',
+            'position' => 'nullable|in:HOD,Dean,VC,DVC,Registrar,Bursar,Director',
         ]);
         $actor = $r->user();
         abort_if($d['role'] === 'admin' && !$actor->isSuperAdmin(), 403, 'Only SuperAdmin creates Admins.');
         $unit = \App\Models\Unit::findOrFail($d['unit_id']);
         abort_unless($this->scope->canUnit($actor, $unit), 403, 'Unit is outside your scope.');
-        $u = new User(collect($d)->except('role')->all());   // role is guarded; set explicitly
+        $u = new User(collect($d)->except(['role', 'position'])->all());   // role and position are guarded; set explicitly
         $u->role = $d['role'];
+        $u->position = $d['position'] ?? null;
         $u->save();
         return response($u, 201);
     }
@@ -87,5 +90,36 @@ class UserAdminController extends Controller
         abort_unless($scope->user_id === $user->id, 404);
         $scope->delete();
         return response()->noContent();
+    }
+
+    /** SuperAdmin only. Upload Excel file and preview data before import. */
+    public function importPreview(Request $r)
+    {
+        $r->validate([
+            'file' => 'required|file|mimes:xlsx,xls,csv|max:10240', // Max 10MB
+        ]);
+
+        $file = $r->file('file');
+        $filePath = $file->getRealPath();
+
+        $importer = new UsersImport();
+        $result = $importer->import($filePath);
+
+        return response()->json($result);
+    }
+
+    /** SuperAdmin only. Process the previewed data and import users. */
+    public function importProcess(Request $r)
+    {
+        $r->validate([
+            'preview' => 'required|array',
+            'preview.*.row' => 'required|integer',
+            'preview.*.data' => 'required|array',
+        ]);
+
+        $importer = new UsersImport();
+        $result = $importer->process($r->input('preview'));
+
+        return response()->json($result);
     }
 }

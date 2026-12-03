@@ -10,7 +10,7 @@ class User extends Authenticatable
 {
     use HasApiTokens, SoftDeletes;
 
-    protected $guarded = ['id', 'can_send_global_broadcast', 'role'];   // never mass-assignable
+    protected $guarded = ['id', 'can_send_global_broadcast', 'role', 'position'];   // never mass-assignable
     protected $hidden = ['password', 'remember_token'];
     protected $casts = ['is_executive' => 'boolean', 'is_active' => 'boolean',
                         'can_send_global_broadcast' => 'boolean', 'password' => 'hashed'];
