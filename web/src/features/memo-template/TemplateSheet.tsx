@@ -13,7 +13,18 @@ const SANS = "Calibri, 'Segoe UI', Arial, sans-serif";
 const INLINE_MARKERS = ['**', '__', '~~', '*'] as const;
 const INLINE_TAGS = { '**': 'strong', '__': 'u', '~~': 's', '*': 'em' } as const;
 
+const SIZE_TOKEN = /\{\{(\d{1,2})\|([\s\S]*?)\}\}/;
+
 function renderInline(text: string): ReactNode[] {
+  const sized = SIZE_TOKEN.exec(text);
+  if (sized) {
+    const size = Math.min(48, Math.max(6, Number(sized[1])));
+    return [
+      ...renderInline(text.slice(0, sized.index)),
+      <span key={`size-${sized.index}`} style={{ fontSize: `${size}pt`, lineHeight: 1.3 }}>{renderInline(sized[2])}</span>,
+      ...renderInline(text.slice(sized.index + sized[0].length)),
+    ];
+  }
   const parts: ReactNode[] = [];
   let cursor = 0;
 

@@ -49,7 +49,7 @@ export function TemplateForm({ value, onChange, units, unitsLoading, unitsError 
     }, 0);
   };
 
-  const applyFormat = (marker: string) => {
+  const applyFormat = (marker: string, close = marker) => {
     const textarea = textareaRef.current;
     if (!textarea) return;
 
@@ -59,9 +59,9 @@ export function TemplateForm({ value, onChange, units, unitsLoading, unitsError 
     const formatted = selected
       ? selected.split('\n').map((line) => {
           if (!line || line.startsWith('[TABLE:')) return line;
-          return `${marker}${line}${marker}`;
+          return `${marker}${line}${close}`;
         }).join('\n')
-      : `${marker}${marker}`;
+      : `${marker}${close}`;
     const nextBody = value.body.slice(0, start) + formatted + value.body.slice(end);
     set('body', nextBody);
 
@@ -184,6 +184,10 @@ export function TemplateForm({ value, onChange, units, unitsLoading, unitsError 
             <button type="button" className="btn btn-ghost px-2" aria-label="Italic" title="Italic" onMouseDown={(e) => e.preventDefault()} onClick={() => applyFormat('*')}><Italic size={16} /></button>
             <button type="button" className="btn btn-ghost px-2" aria-label="Underline" title="Underline" onMouseDown={(e) => e.preventDefault()} onClick={() => applyFormat('__')}><Underline size={16} /></button>
             <button type="button" className="btn btn-ghost px-2" aria-label="Strikethrough" title="Strikethrough" onMouseDown={(e) => e.preventDefault()} onClick={() => applyFormat('~~')}><Strikethrough size={16} /></button>
+            <select className="field h-8 w-20 py-0 text-sm" aria-label="Font size" title="Font size (applies to selected text)" value="" onChange={(e) => { if (e.target.value) applyFormat(`{{${e.target.value}|`, '}}'); e.target.value = ''; }}>
+              <option value="">Size</option>
+              {[8, 9, 10, 11, 12, 14, 16, 18, 20, 24].map((s) => <option key={s} value={s}>{s} pt</option>)}
+            </select>
             <TableBuilder onInsert={insertTable} />
           </div>
         </div>

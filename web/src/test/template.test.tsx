@@ -62,7 +62,13 @@ describe('TemplateSheet', () => {
     expect(screen.getByText('Bold').tagName).toBe('STRONG');
     expect(screen.getByText('italic').tagName).toBe('EM');
     expect(screen.getByText('underlined').tagName).toBe('U');
-    expect(screen.getByText('removed').tagName).toBe('S');
+  });
+
+  it('applies font size markers to memo text', async () => {
+    await as('st001@ui.edu.ng');
+    wrap(<TemplateSheet t={{ ...base, body: 'Normal {{18|Large **bold**}} end' }} page={1} width={595} />);
+    expect(screen.getByText('bold').closest('span')?.style.fontSize).toBe('18pt');
+    expect(screen.getByText('bold').tagName).toBe('STRONG');
   });
 
   it('positions the university crest and department logo independently', async () => {

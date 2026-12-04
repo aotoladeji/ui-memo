@@ -5,8 +5,6 @@ import { UserPicker } from '@/shared/UserPicker';
 import { useEditor, useEditorShallow } from '../../store/editorStore';
 import { useAuth } from '@/features/auth/authStore';
 import type { ForwardPayload, Note, UserLite } from '@/shared/types';
-import { NoteVisibilityList } from './NoteVisibilityList';
-import { VisibilityFilter } from './VisibilityFilter';
 
 export interface ForwardModalProps {
   open: boolean;
@@ -43,34 +41,32 @@ export function ForwardModal({ open, onClose, onForwarded, mode = 'forward' }: F
   const replies = useEditor((s) => s.replies);
   const minutes = useEditor((s) => s.minutes);
   const minuteList = useMemo(() => Object.values(minutes).sort((a, b) => a.page_number - b.page_number), [minutes]);
-  const [minuteOverrides, setMinuteOverrides] = useState<Record<number, 'include' | 'exclude'>>({});
-  const annCount = useEditor((s) => Object.keys(s.annotations).length);
   const noteList = useMemo(() => Object.values(notes).sort((a, b) => a.page_number - b.page_number), [notes]);
   const replyCounts = useMemo(() => Object.fromEntries(Object.entries(replies).map(([k, v]) => [Number(k), v.length])), [replies]);
-  const execCount = noteList.filter((n) => n.classification === 'executive').length;
 
+  const annotations = useEditor((s) => s.annotations);
+  const annList = useMemo(() => Object.values(annotations).filter((a) => a.serverId).sort((a, b) => a.page - b.page), [annotations]);
   const [to, setTo] = useState<UserLite[]>([]); const [message, setMessage] = useState('');
-  const [includeAnn, setIncludeAnn] = useState(true); const [noteMode, setNoteMode] = useState<'all' | 'none'>('all');
-  const [hideExec, setHideExec] = useState(me.is_executive || execCount > 0);
-  const [overrides, setOverrides] = useState<Record<number, 'include' | 'exclude'>>({});
   const [preview, setPreview] = useState<Preview | null>(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  // Every item is shown by default (executive items start hidden); the sender toggles each one individually.
+  const [noteHidden, setNoteHidden] = useState<Record<number, boolean>>({});
+  const [minuteHidden, setMinuteHidden] = useState<Record<number, boolean>>({});
+  const [annHidden, setAnnHidden] = useState<Record<number, boolean>>({});
 
-  /** Same precedence as the server: explicit override > mode > classification mask. */
-  const isVisible = (n: Note) =>
-    overrides[n.id] ? overrides[n.id] === 'include' : noteMode === 'none' ? false : !(hideExec && n.classification === 'executive');
-
-  const toggle = (id: number, show: boolean) => { setPreview(null); setOverrides((o) => ({ ...o, [id]: show ? 'include' : 'exclude' })); };
+  const noteShown = (n: Note) => !(noteHidden[n.id] ?? n.classification === 'executive');
+  const minuteShown = (m: { id: number; classification?: string }) => !(minuteHidden[m.id] ?? m.classification === 'executive');
+  const annShown = (id: number) => !annHidden[id];
 
   const visibilityPayload = () => ({
-    message: message || undefined, include_annotations: includeAnn, note_mode: noteMode,
-    hidden_classifications: hideExec && noteMode === 'all' ? ['executive' as const] : [],
+    message: message || undefined, include_annotations: true, note_mode: 'all' as const,
+    hidden_classifications: [] as 'executive'[],
     rules: [
-      ...Object.entries(overrides).map(([id, effect]) => ({ target_type: 'sticky_note' as const, target_id: Number(id), effect })),
-      ...Object.entries(minuteOverrides).map(([id, effect]) => ({ target_type: 'minute' as const, target_id: Number(id), effect })),
+      ...noteList.map((n) => ({ target_type: 'sticky_note' as const, target_id: n.id, effect: noteShown(n) ? 'include' as const : 'exclude' as const })),
+      ...minuteList.map((m) => ({ target_type: 'minute' as const, target_id: m.id, effect: minuteShown(m) ? 'include' as const : 'exclude' as const })),
+      ...annList.map((a) => ({ target_type: 'annotation' as const, target_id: a.serverId!, effect: annShown(a.serverId!) ? 'include' as const : 'exclude' as const })),
     ],
   });
   const payload = (): ForwardPayload => ({ ...visibilityPayload(), recipient_ids: to.map((u) => u.id) });
-
   const run = async (kind: 'preview' | 'send') => {
     setBusy(true); setErr('');
     try {
@@ -98,31 +94,16 @@ export function ForwardModal({ open, onClose, onForwarded, mode = 'forward' }: F
         <section><label className="text-sm font-bold" htmlFor="fwd-msg">Message</label>
           <textarea id="fwd-msg" className="field mt-1 h-16 resize-none" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Optional instruction for the recipient" /></section>
 
-        <VisibilityFilter includeAnnotations={includeAnn} onIncludeAnnotations={(v) => { setIncludeAnn(v); setPreview(null); }} annotationCount={annCount}
-          noteMode={noteMode} onNoteMode={(m) => { setNoteMode(m); setPreview(null); }} hideExecutive={hideExec} onHideExecutive={(v) => { setHideExec(v); setPreview(null); }} executiveCount={execCount} />
-
-        <section>
-          <h3 className="mb-2 text-sm font-bold">Choose note by note</h3>
-          <NoteVisibilityList notes={noteList} authors={authors} replyCounts={replyCounts} isVisible={isVisible} onToggle={toggle} />
-        </section>
-
-        {minuteList.length > 0 && (
-          <section>
-            <h3 className="mb-2 text-sm font-bold">Choose minute by minute</h3>
-            <ul className="max-h-48 space-y-2 overflow-y-auto" aria-label="Minute visibility">
-              {minuteList.map((m) => {
-                const show = minuteOverrides[m.id] ? minuteOverrides[m.id] === 'include' : !(hideExec && m.classification === 'executive');
-                return (
-                  <li key={m.id} className="flex items-start gap-3 rounded-lg border border-surface-line p-3 text-sm">
-                    <input type="checkbox" className="mt-1" checked={show} aria-label={`Show minute by ${authors[m.author_id]?.name ?? 'author'} to recipient`} onChange={(e) => { setPreview(null); setMinuteOverrides((o) => ({ ...o, [m.id]: e.target.checked ? 'include' : 'exclude' })); }} />
-                    <div className="min-w-0 flex-1"><p className="font-bold">{authors[m.author_id]?.name ?? 'Unknown user'}{m.addressed_to ? `  to ${m.addressed_to}` : ''}</p><p className="truncate">{m.body}</p></div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
-
+        <p className="text-sm text-ink-soft">Tick what this recipient may see. Untick any note, minute or drawing/text to hide it from them and from anyone they forward to.</p>
+        <VisItems title="Notes" empty="This memo has no notes." items={noteList.map((n) => ({
+          key: n.id, shown: noteShown(n), label: `${authors[n.author_id]?.name ?? 'Unknown user'}${n.addressed_to ? ` to ${n.addressed_to}` : ''}`, text: n.body, meta: `Page ${n.page_number}${replyCounts[n.id] ? ` · ${replyCounts[n.id]} repl${replyCounts[n.id] === 1 ? 'y' : 'ies'}` : ''}`,
+          onChange: (v) => { setPreview(null); setNoteHidden((o) => ({ ...o, [n.id]: !v })); } }))} />
+        <VisItems title="Minutes" empty="This memo has no minutes." items={minuteList.map((m) => ({
+          key: m.id, shown: minuteShown(m), label: `${authors[m.author_id]?.name ?? 'Unknown user'}${m.addressed_to ? ` to ${m.addressed_to}` : ''}`, text: m.body, meta: `Page ${m.page_number}`,
+          onChange: (v) => { setPreview(null); setMinuteHidden((o) => ({ ...o, [m.id]: !v })); } }))} />
+        <VisItems title="Drawings and text on the document" empty="No saved drawings or text." items={annList.map((a) => ({
+          key: a.serverId!, shown: annShown(a.serverId!), label: a.tool, text: `By ${authors[a.authorId]?.name ?? 'Unknown user'}`, meta: `Page ${a.page}`,
+          onChange: (v) => { setPreview(null); setAnnHidden((o) => ({ ...o, [a.serverId!]: !v })); } }))} />
         <p className="rounded-lg bg-brand-50 p-3 text-sm">Hidden items stay in the permanent record. The recipient, and anyone they forward to, will not see them.</p>
         {preview && (() => {
           const entries = preview.recipients?.length
@@ -150,5 +131,26 @@ export function ForwardModal({ open, onClose, onForwarded, mode = 'forward' }: F
         </div>
       </div>
     </Dialog>
+  );
+}
+
+
+interface VisItem { key: number; shown: boolean; label: string; text: string; meta: string; onChange: (show: boolean) => void }
+
+function VisItems({ title, empty, items }: { title: string; empty: string; items: VisItem[] }) {
+  return (
+    <section>
+      <h3 className="mb-2 text-sm font-bold">{title}</h3>
+      {items.length === 0 ? <p className="text-sm text-ink-soft">{empty}</p> : (
+        <ul className="max-h-48 space-y-2 overflow-y-auto" aria-label={`${title} visibility`}>
+          {items.map((i) => (
+            <li key={i.key} className="flex items-start gap-3 rounded-lg border border-surface-line p-3 text-sm">
+              <input type="checkbox" className="mt-1" checked={i.shown} aria-label={`Show ${title.toLowerCase()} item by ${i.label}`} onChange={(e) => i.onChange(e.target.checked)} />
+              <div className="min-w-0 flex-1"><p className="font-bold">{i.label}</p><p className="truncate">{i.text}</p><p className="text-xs text-ink-soft">{i.meta}</p></div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
