@@ -131,7 +131,6 @@ function NoteThread({ note }: { note: Note }) {
             {note.classification === 'executive' && <Lock size={12} aria-label="Executive note" />}
             {author?.name ?? 'Staff'}
           </span>
-          {author?.title && <p className="text-xs text-gray-600">{author.title}</p>}
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-gray-600">Page {note.page_number}</span>
@@ -236,7 +235,6 @@ function MinuteThread({ minute }: { minute: Minute }) {
               </span>
             )}
           </div>
-          {author?.title && <p className="text-xs text-ink-soft">{author.title}</p>}
           <div className="mt-1 flex items-center gap-1 text-xs text-ink-soft">
             <Clock size={12} />
             {formatDate(minute.created_at)}

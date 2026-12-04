@@ -47,11 +47,25 @@ const DEFAULT_CONFIG = {
     },
   },
   logo_config: {
-    position: 'top-left' as const,
+    position: 'top-center' as const,
     size: 50,
   },
   custom_lines: [],
 };
+
+function logoBox(cfg: any) {
+  if (!cfg || cfg.position === 'none') return null;
+  const w = Number(cfg.size) || 50;
+  const h = w * 1.2;
+  if (typeof cfg.x === 'number' && typeof cfg.y === 'number') return { x: cfg.x, y: cfg.y, w, h };
+  const edge = 56;
+  const top = 40;
+  if (cfg.position === 'top-left') return { x: edge, y: top, w, h };
+  if (cfg.position === 'top-right') return { x: A4.w - edge - w, y: top, w, h };
+  if (cfg.position === 'bottom-left') return { x: edge, y: A4.h - edge - h, w, h };
+  if (cfg.position === 'bottom-right') return { x: A4.w - edge - w, y: A4.h - edge - h, w, h };
+  return { x: (A4.w - w) / 2, y: top, w, h };
+}
 
 /**
  * One A4 page of the University of Ibadan memo template, drawn at 595x842 and scaled to `width`.
@@ -76,9 +90,30 @@ export function TemplateSheet({
   const deptLogo = useDepartmentLogo(t.department_id, first);
   const k = width / A4.w;
 
-  const config = t.template_config || DEFAULT_CONFIG;
-  const showLogo = config.logo_config.position !== 'none';
-  const logoSize = config.logo_config.size;
+  const config: any = t.template_config || DEFAULT_CONFIG;
+  const isBlank = !!config.blank;
+  const crestCfg = config.logo_config;
+  const legacyAdditional = config.additional_logo_config === undefined && (crestCfg.logo_url || crestCfg.use_department_logo)
+    ? {
+        position: crestCfg.position,
+        size: crestCfg.size,
+        x: crestCfg.x,
+        y: crestCfg.y,
+        logo_url: crestCfg.logo_url,
+        use_department_logo: crestCfg.use_department_logo,
+      }
+    : null;
+  const additionalCfg = config.additional_logo_config ?? legacyAdditional;
+  const additionalSrc = additionalCfg
+    ? additionalCfg.logo_url || (additionalCfg.use_department_logo && deptLogo) || null
+    : null;
+  const showCrest = !isBlank && crestCfg.position !== 'none' && !legacyAdditional;
+  const crestAtSide = showCrest && (crestCfg.position === 'top-left' || crestCfg.position === 'top-right');
+  const hasXY = typeof crestCfg.x === 'number' && typeof crestCfg.y === 'number';
+  const showAdditional = !isBlank && !!additionalCfg && additionalCfg.position !== 'none' && !!additionalSrc;
+  const additionalBox = showAdditional ? logoBox(additionalCfg) : null;
+  const headingText = config.heading_text !== undefined ? config.heading_text : UNIVERSITY.heading;
+  const label = (k: keyof typeof config.header_labels, fallback: string) => config.header_labels?.[k] ?? fallback;
 
   return (
     <div
@@ -99,76 +134,78 @@ export function TemplateSheet({
           transformOrigin: "top left",
           padding: "40px 56px 56px",
           boxSizing: "border-box",
-          color: "#000",
-          fontFamily: SERIF,
+          color: config.fonts.body.color,
+          fontFamily: config.fonts.body.family || SERIF,
           position: "absolute",
           top: 0,
           left: 0,
         }}
       >
-        {first ? (
+        {isBlank ? (
+          <div style={{ fontSize: config.fonts.body.size, lineHeight: "19px", whiteSpace: "pre-wrap" }}>{t.body}</div>
+        ) : first ? (
           <>
             <header
               style={{
                 display: "flex",
                 alignItems: "center",
                 gap: 12,
-                justifyContent: showLogo && deptLogo ? "space-between" : "center",
+                justifyContent: crestAtSide ? "space-between" : "center",
               }}
             >
-              {showLogo && deptLogo && config.logo_config.position === 'top-left' && (
+              {showCrest && !hasXY && config.logo_config.position === 'top-left' && (
                 <img
                   src={UNIVERSITY.logo}
                   alt="University of Ibadan crest"
-                  width={logoSize}
-                  height={logoSize * 1.2}
+                  width={crestCfg.size}
+                  height={crestCfg.size * 1.2}
                   style={{ objectFit: "contain", flexShrink: 0 }}
                 />
               )}
               <div
                 style={{
-                  flex: showLogo && deptLogo ? 1 : "none",
+                  flex: crestAtSide ? 1 : "none",
                   textAlign: "center",
                   lineHeight: 1.25,
                 }}
               >
-                {(!showLogo || !deptLogo || config.logo_config.position === 'top-center') && showLogo && (
+                {!hasXY && showCrest && config.logo_config.position === 'top-center' && (
                   <div style={{ marginBottom: 8 }}>
                     <img
                       src={UNIVERSITY.logo}
                       alt="University of Ibadan crest"
-                      width={logoSize}
-                      height={logoSize * 1.2}
-                      style={{
-                        objectFit: "contain",
-                        margin: "0 auto",
-                        display: "block",
-                      }}
+                      width={crestCfg.size}
+                      height={crestCfg.size * 1.2}
+                      style={{ objectFit: "contain", margin: "0 auto", display: "block" }}
                     />
                   </div>
                 )}
-                <div
-                  style={{
-                    fontSize: config.fonts.department_name.size,
-                    fontWeight: config.fonts.department_name.weight === 'bold' ? 700 : 400,
-                    fontFamily: config.fonts.department_name.family,
-                    color: config.fonts.department_name.color,
-                    textTransform: "uppercase",
-                  }}
-                >
-                  {t.department_name}
-                </div>
-                <div
-                  style={{ 
-                    fontSize: config.fonts.university_name.size,
-                    fontWeight: config.fonts.university_name.weight === 'bold' ? 700 : 400,
-                    fontFamily: config.fonts.university_name.family,
-                    color: config.fonts.university_name.color,
-                    fontStyle: "italic"
-                  }}
-                >
-                  {config.university_name}
-                </div>
+                {!isBlank && !config.hide_department_name && (t.department_name || config.department_name) && (
+                  <div
+                    style={{
+                      fontSize: config.fonts.department_name.size,
+                      fontWeight: config.fonts.department_name.weight === 'bold' ? 700 : 400,
+                      fontFamily: config.fonts.department_name.family,
+                      color: config.fonts.department_name.color,
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    {config.department_name ?? t.department_name}
+                  </div>
+                )}
+                {!isBlank && config.university_name ? (
+                  <div
+                    style={{ 
+                      fontSize: config.fonts.university_name.size,
+                      fontWeight: config.fonts.university_name.weight === 'bold' ? 700 : 400,
+                      fontFamily: config.fonts.university_name.family,
+                      color: config.fonts.university_name.color,
+                      fontStyle: "italic"
+                    }}
+                  >
+                    {config.university_name}
+                  </div>
+                ) : null}
                 {t.office_line && (
                   <div
                     style={{
@@ -181,8 +218,8 @@ export function TemplateSheet({
                   </div>
                 )}
                 {config.custom_lines
-                  .filter((line) => line.position === 'before_heading')
-                  .map((line, idx) => (
+                  .filter((line: any) => line.position === 'before_heading')
+                  .map((line: any, idx: number) => (
                     <div
                       key={idx}
                       style={{
@@ -198,32 +235,34 @@ export function TemplateSheet({
                     </div>
                   ))}
               </div>
-              {showLogo && deptLogo && config.logo_config.position === 'top-right' && (
+              {showCrest && !hasXY && config.logo_config.position === 'top-right' && (
                 <img
-                  src={deptLogo}
-                  alt={`${t.department_name} logo`}
-                  width={logoSize}
-                  height={logoSize * 1.2}
+                  src={UNIVERSITY.logo}
+                  alt="University of Ibadan crest"
+                  width={crestCfg.size}
+                  height={crestCfg.size * 1.2}
                   style={{ objectFit: "contain", flexShrink: 0 }}
                 />
               )}
             </header>
 
-            <div
-              style={{
-                fontFamily: SANS,
-                fontSize: 12,
-                fontWeight: 700,
-                textAlign: "center",
-                margin: "22px 0 12px",
-              }}
-            >
-              {UNIVERSITY.heading}
-            </div>
+            {!isBlank && headingText && (
+              <div
+                style={{
+                  fontFamily: SANS,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  textAlign: "center",
+                  margin: "22px 0 12px",
+                }}
+              >
+                {headingText}
+              </div>
+            )}
 
             {config.custom_lines
-              .filter((line) => line.position === 'after_heading')
-              .map((line, idx) => (
+              .filter((line: any) => line.position === 'after_heading')
+              .map((line: any, idx: number) => (
                 <div
                   key={idx}
                   style={{
@@ -257,7 +296,7 @@ export function TemplateSheet({
                 }}
               >
                 <p style={{ margin: 0 }}>
-                  <b>{config.header_labels.from}</b>: {t.from_name}
+                  <b>{label("from","FROM")}</b>: {t.from_name}
                   {t.from_staff_no ? ` (${t.from_staff_no})` : ""}
                 </p>
                 {t.reference_number && (
@@ -268,23 +307,23 @@ export function TemplateSheet({
                       textAlign: "left",
                     }}
                   >
-                    <b>{config.header_labels.ref}</b>: {t.reference_number}
+                    <b>{label("ref","REF")}</b>: {t.reference_number}
                   </div>
                 )}
               </div>
               <div style={{ padding: "6px 4px 10px 12px" }}>
                 <p style={{ margin: 0 }}>
-                  <b>{config.header_labels.to}</b>: {t.to}
+                  <b>{label("to","TO")}</b>: {t.to}
                 </p>
                 {t.thru &&
                   t.thru.length > 0 &&
                   t.thru.map((thruItem, idx) => (
                     <p key={idx} style={{ margin: "12px 0 0" }}>
-                      <b>{config.header_labels.thru}</b>: {thruItem}
+                      <b>{label("thru","THRU")}</b>: {thruItem}
                     </p>
                   ))}
                 <p style={{ margin: "12px 0 0" }}>
-                  <b>{config.header_labels.date}</b>: {formatDate(t.date)}
+                  <b>{label("date","DATE")}</b>: {formatDate(t.date)}
                 </p>
               </div>
             </div>
@@ -396,9 +435,6 @@ export function TemplateSheet({
           <>
             <div style={{ marginTop: 26, fontSize: 12, lineHeight: "19px" }}>
               <p style={{ margin: 0 }}>{t.signature.name}</p>
-              {t.signature.title && (
-                <p style={{ margin: "8px 0 0" }}>{t.signature.title}</p>
-              )}
               {t.signature.unit && (
                 <p style={{ margin: "8px 0 0" }}>{t.signature.unit}</p>
               )}
@@ -423,7 +459,7 @@ export function TemplateSheet({
                       }}
                     >
                       {isViewerUnit && (
-                        <span style={{ fontSize: 14, fontWeight: 700 }}>✓</span>
+                        <span style={{ fontSize: 14, fontWeight: 700 }}>âœ“</span>
                       )}
                       {ccItem}
                     </p>
@@ -431,24 +467,18 @@ export function TemplateSheet({
                 })}
               </div>
             )}
-            {showLogo && deptLogo && (config.logo_config.position === 'bottom-left' || config.logo_config.position === 'bottom-right') && (
-              <div
-                style={{
-                  position: "absolute",
-                  bottom: 56,
-                  [config.logo_config.position === 'bottom-left' ? 'left' : 'right']: 56,
-                }}
-              >
-                <img
-                  src={deptLogo}
-                  alt={`${t.department_name} logo`}
-                  width={logoSize}
-                  height={logoSize * 1.2}
-                  style={{ objectFit: "contain" }}
-                />
+            {showCrest && !hasXY && (config.logo_config.position === 'bottom-left' || config.logo_config.position === 'bottom-right') && (
+              <div style={{ position: "absolute", bottom: 56, [config.logo_config.position === 'bottom-left' ? 'left' : 'right']: 56 }}>
+                <img src={UNIVERSITY.logo} alt="University of Ibadan crest" width={crestCfg.size} height={crestCfg.size * 1.2} style={{ objectFit: "contain" }} />
               </div>
             )}
           </>
+        )}
+        {first && showCrest && hasXY && (
+          <img src={UNIVERSITY.logo} alt="University of Ibadan crest" width={crestCfg.size} height={crestCfg.size * 1.2} style={{ position: "absolute", left: crestCfg.x, top: crestCfg.y, objectFit: "contain", cursor: "inherit" }} />
+        )}
+        {first && showAdditional && additionalBox && (
+          <img src={additionalSrc} alt="Department logo" width={additionalBox.w} height={additionalBox.h} style={{ position: "absolute", left: additionalBox.x, top: additionalBox.y, objectFit: "contain" }} />
         )}
         {pages.length > 1 && (
           <div

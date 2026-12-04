@@ -144,7 +144,6 @@ function NotePin({ note, width, height }: { note: Note; width: number; height: n
             {assignee ? assignee.name : <span className="text-gray-400 italic">Addressed to</span>}
           </span>
         )}
-        {!editingHeader && assignee?.title && <span className="text-[9px] text-gray-600">{assignee.title}</span>}
       </div>
       
       {/* Note body */}

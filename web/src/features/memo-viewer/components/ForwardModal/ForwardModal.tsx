@@ -12,7 +12,7 @@ export interface ForwardModalProps { open: boolean; onClose: () => void; onForwa
 
 interface RecipientPreview {
   recipient_id: number;
-  recipient?: { id: number; name: string; title?: string | null };
+  recipient?: { id: number; name: string };
   notes: { id: number }[];
   annotations: { id: number }[];
   replies: { id: number }[];

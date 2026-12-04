@@ -10,7 +10,20 @@ export interface FontConfig {
   color: string;
 }
 
+export interface LogoConfig {
+  position: 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right' | 'none';
+  size: number;
+  x?: number;
+  y?: number;
+  logo_url?: string;
+  use_department_logo?: boolean;
+}
+
 export interface TemplateConfig {
+  blank?: boolean;
+  hide_department_name?: boolean;
+  department_name?: string;
+  heading_text?: string;
   university_name: string;
   header_labels: {
     from: string;
@@ -26,10 +39,8 @@ export interface TemplateConfig {
     header_labels: FontConfig;
     body: FontConfig;
   };
-  logo_config: {
-    position: 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right' | 'none';
-    size: number;
-  };
+  logo_config: LogoConfig;
+  additional_logo_config?: LogoConfig;
   custom_lines: Array<{
     text: string;
     position: 'before_heading' | 'after_heading';
@@ -56,6 +67,7 @@ export interface MemoTemplate {
   signature: { name: string; title: string; unit: string };
   reference_number?: string;    // optional reference number (e.g. UI/CODE/2024/0001)
   template_config?: TemplateConfig; // optional template customization
+  template_preset?: { mode?: 'blank' | 'default' | 'custom'; custom_id?: string; custom_name?: string };
 }
 
 export const todayIso = () => new Date().toISOString().slice(0, 10);

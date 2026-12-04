@@ -38,7 +38,7 @@ class ForwardController extends Controller
         try {
             $route = $forward->handle($r->user(), $memo, $d);
             $recipientIds = array_values(array_unique(array_map('intval', $d['recipient_ids'])));
-            $users = User::whereIn('id', $recipientIds)->get(['id', 'name', 'title'])->keyBy('id');
+            $users = User::whereIn('id', $recipientIds)->get(['id', 'name'])->keyBy('id');
 
             $previews = [];
             foreach ($recipientIds as $recipientId) {
@@ -49,7 +49,6 @@ class ForwardController extends Controller
                     'recipient' => [
                         'id' => $recipientId,
                         'name' => $recipientUser?->name ?? '',
-                        'title' => $recipientUser?->title,
                     ],
                     'notes' => $v['notes']->map->only('id', 'page_number', 'x', 'y', 'body', 'classification', 'author_id')->values()->all(),
                     'annotations' => $v['annotations']->map->only('id', 'page_number', 'tool', 'geometry', 'style')->values()->all(),

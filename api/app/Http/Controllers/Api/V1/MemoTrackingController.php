@@ -24,7 +24,7 @@ class MemoTrackingController extends Controller
 
         // Load all recipients with user info
         $recipients = MemoRecipient::where('memo_id', $memo->id)
-            ->with('user:id,name,title,staff_no')
+            ->with('user:id,name,staff_no')
             ->orderBy('recipient_type') // 'thru' comes before 'to'
             ->orderBy('recipient_order')
             ->orderBy('id')
@@ -44,7 +44,6 @@ class MemoTrackingController extends Controller
                 'user' => [
                     'id' => $recipient->user->id,
                     'name' => $recipient->user->name,
-                    'title' => $recipient->user->title,
                     'staff_no' => $recipient->user->staff_no,
                 ],
                 'recipient_order' => $recipient->recipient_order,
@@ -62,7 +61,6 @@ class MemoTrackingController extends Controller
                 'user' => [
                     'id' => $recipient->user->id,
                     'name' => $recipient->user->name,
-                    'title' => $recipient->user->title,
                     'staff_no' => $recipient->user->staff_no,
                 ],
                 'delivered_at' => $recipient->delivered_at?->toISOString(),

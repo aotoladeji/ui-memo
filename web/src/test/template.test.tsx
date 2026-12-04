@@ -132,6 +132,37 @@ describe('TemplateSheet', () => {
     await waitFor(() => expect(screen.getByLabelText('Department logo placeholder')).toBeTruthy());
   });
 
+  it('positions the university crest and department logo independently', async () => {
+    await as('st001@ui.edu.ng');
+    const config = {
+      university_name: UNIVERSITY.name,
+      header_labels: { from: 'FROM', to: 'TO', thru: 'THRU', date: 'DATE', ref: 'REF', subject: 'SUBJECT' },
+      fonts: {
+        department_name: { family: 'Times New Roman', size: 16, weight: 'bold', color: '#000000' },
+        university_name: { family: 'Times New Roman', size: 11, weight: 'bold', color: '#000000' },
+        header_labels: { family: 'Times New Roman', size: 12, weight: 'bold', color: '#000000' },
+        body: { family: 'Times New Roman', size: 12, weight: 'normal', color: '#000000' },
+      },
+      logo_config: { position: 'top-right' as const, size: 50 },
+      additional_logo_config: {
+        position: 'top-left' as const,
+        size: 45,
+        logo_url: 'data:image/png;base64,department',
+      },
+      custom_lines: [],
+    };
+
+    wrap(<TemplateSheet t={{ ...base, template_config: config }} page={1} width={595} />);
+
+    const crest = screen.getByAltText('University of Ibadan crest');
+    const departmentLogo = screen.getByAltText('Department logo');
+    expect(crest).toBeTruthy();
+    expect(crest.parentElement).toBeTruthy();
+    expect(departmentLogo.style.left).toBe('56px');
+    expect(departmentLogo.style.top).toBe('40px');
+    expect(departmentLogo.getAttribute('width')).toBe('45');
+  });
+
   it('continuation pages repeat only a slim header and carry the page number', async () => {
     await as('st001@ui.edu.ng');
     const long = { ...base, body: Array.from({ length: 30 }, () => 'word '.repeat(150)).join('\n\n') };

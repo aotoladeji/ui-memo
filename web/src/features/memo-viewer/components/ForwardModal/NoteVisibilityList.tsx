@@ -19,7 +19,7 @@ export function NoteVisibilityList({ notes, authors, replyCounts, isVisible, onT
               {show ? <Eye size={18} className="text-brand-600" /> : <EyeOff size={18} />}
             </button>
             <div className="min-w-0 flex-1 text-sm">
-              <p className="flex items-center gap-1 font-bold">{n.classification === 'executive' && <Lock size={12} />}{a?.name ?? 'Staff'}{a?.title ? <span className="font-normal text-ink-soft"> · {a.title}</span> : null}</p>
+              <p className="flex items-center gap-1 font-bold">{n.classification === 'executive' && <Lock size={12} />}{a?.name ?? 'Staff'}</p>
               <p className="truncate">{n.body}</p>
               <p className="text-xs">Page {n.page_number}{replyCounts[n.id] ? ` · ${replyCounts[n.id]} repl${replyCounts[n.id] === 1 ? 'y' : 'ies'} (follow the thread)` : ''}</p>
             </div>

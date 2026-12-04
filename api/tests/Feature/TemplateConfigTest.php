@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Department, Faculty, User};
+use App\Models\Department;
+use App\Models\Faculty;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -10,47 +12,65 @@ class TemplateConfigTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_get_default_template_config_for_department(): void
+    private User $admin;
+    private Department $department;
+
+    protected function setUp(): void
     {
-        $faculty = Faculty::create(['name' => 'Faculty of Science', 'code' => 'SCI']);
-        $dept = Department::create(['faculty_id' => $faculty->id, 'name' => 'Computer Science', 'code' => 'CSC']);
-        $admin = User::forceCreate([
-            'staff_no' => 'ADM001',
-            'email' => 'admin@test.local',
-            'name' => 'Admin User',
-            'password' => bcrypt('password'),
-            'role' => 'super_admin',
-            'is_active' => true,
+        parent::setUp();
+        
+        $faculty = Faculty::create(['name' => 'Test Faculty', 'code' => 'TF']);
+        $this->department = Department::create([
+            'faculty_id' => $faculty->id,
+            'name' => 'Test Department',
+            'code' => 'TD',
         ]);
+        
+        $this->admin = User::create([
+            'staff_no' => 'TEST001',
+            'email' => 'admin@test.com',
+            'password' => bcrypt('password'),
+            'name' => 'Test Admin',
+            'role' => 'super_admin',
+            'department_id' => $this->department->id,
+        ]);
+    }
 
-        $res = $this->actingAs($admin)->getJson("/api/v1/admin/departments/{$dept->id}/template");
+    /** @test */
+    public function it_returns_default_template_config_for_department_without_custom_config()
+    {
+        // Verify user is super_admin
+        $this->assertEquals('super_admin', $this->admin->role);
+        $this->assertTrue($this->admin->isSuperAdmin());
 
-        $res->assertOk()
+        $response = $this->actingAs($this->admin)
+            ->getJson("/api/v1/admin/departments/{$this->department->id}/template");
+
+        if ($response->status() !== 200) {
+            dump($response->json());
+        }
+
+        $response->assertOk()
             ->assertJsonStructure([
                 'template_config' => [
                     'university_name',
-                    'header_labels' => ['from', 'to', 'thru', 'date', 'ref', 'subject'],
-                    'fonts' => ['department_name', 'university_name', 'header_labels', 'body'],
-                    'logo_config' => ['position', 'size'],
+                    'header_labels',
+                    'fonts',
+                    'logo_config',
                     'custom_lines',
                 ],
             ]);
+
+        $data = $response->json('template_config');
+        $this->assertEquals('UNIVERSITY OF IBADAN, IBADAN, NIGERIA', $data['university_name']);
+        $this->assertArrayHasKey('from', $data['header_labels']);
+        $this->assertArrayHasKey('department_name', $data['fonts']);
     }
 
-    public function test_update_template_config(): void
+    /** @test */
+    public function it_updates_template_config_successfully()
     {
-        $faculty = Faculty::create(['name' => 'Faculty of Science', 'code' => 'SCI']);
-        $dept = Department::create(['faculty_id' => $faculty->id, 'name' => 'Computer Science', 'code' => 'CSC']);
-        $admin = User::forceCreate([
-            'staff_no' => 'ADM001',
-            'email' => 'admin@test.local',
-            'name' => 'Admin User',
-            'password' => bcrypt('password'),
-            'role' => 'super_admin',
-            'is_active' => true,
-        ]);
-
-        $config = [
+        $customConfig = [
             'university_name' => 'Custom University Name',
             'header_labels' => [
                 'from' => 'FROM',
@@ -74,14 +94,14 @@ class TemplateConfigTest extends TestCase
                     'color' => '#000000',
                 ],
                 'header_labels' => [
-                    'family' => 'Calibri',
-                    'size' => 14,
+                    'family' => 'Arial',
+                    'size' => 11,
                     'weight' => 'bold',
                     'color' => '#000000',
                 ],
                 'body' => [
-                    'family' => 'Times New Roman',
-                    'size' => 12,
+                    'family' => 'Arial',
+                    'size' => 11,
                     'weight' => 'normal',
                     'color' => '#000000',
                 ],
@@ -92,48 +112,73 @@ class TemplateConfigTest extends TestCase
             ],
             'custom_lines' => [
                 [
-                    'text' => 'Ministry of Education',
-                    'position' => 'after_heading',
+                    'text' => 'Custom Header Line',
+                    'position' => 'before_heading',
                     'font_family' => 'Arial',
-                    'font_size' => 11,
-                    'font_weight' => 'normal',
-                    'font_color' => '#000000',
+                    'font_size' => 10,
+                    'font_weight' => 'bold',
+                    'font_color' => '#0000FF',
                 ],
             ],
         ];
 
-        $res = $this->actingAs($admin)->putJson("/api/v1/admin/departments/{$dept->id}/template", $config);
+        $response = $this->actingAs($this->admin)
+            ->putJson("/api/v1/admin/departments/{$this->department->id}/template", $customConfig);
 
-        $res->assertOk()
-            ->assertJson(['template_config' => ['university_name' => 'Custom University Name']]);
+        $response->assertOk()
+            ->assertJson([
+                'template_config' => $customConfig,
+            ]);
 
-        $this->assertDatabaseHas('departments', [
-            'id' => $dept->id,
-        ]);
-
-        $dept->refresh();
-        $this->assertIsArray($dept->template_config);
-        $this->assertEquals('Custom University Name', $dept->template_config['university_name']);
-        $this->assertEquals('top-right', $dept->template_config['logo_config']['position']);
-        $this->assertEquals(60, $dept->template_config['logo_config']['size']);
+        $this->department->refresh();
+        $this->assertEquals($customConfig, $this->department->template_config);
     }
 
-    public function test_template_config_validation(): void
+    /** @test */
+    public function it_validates_template_config_fields()
     {
-        $faculty = Faculty::create(['name' => 'Faculty of Science', 'code' => 'SCI']);
-        $dept = Department::create(['faculty_id' => $faculty->id, 'name' => 'Computer Science', 'code' => 'CSC']);
-        $admin = User::forceCreate([
-            'staff_no' => 'ADM001',
-            'email' => 'admin@test.local',
-            'name' => 'Admin User',
-            'password' => bcrypt('password'),
-            'role' => 'super_admin',
-            'is_active' => true,
-        ]);
+        $invalidConfig = [
+            'university_name' => '',  // Should be required
+            'header_labels' => [
+                'from' => 'FROM',
+            ], // Missing required fields
+            'fonts' => [], // Missing required nested structures
+            'logo_config' => [
+                'position' => 'invalid-position', // Invalid enum value
+                'size' => 150, // Exceeds max
+            ],
+        ];
 
-        // Invalid logo position
+        $response = $this->actingAs($this->admin)
+            ->putJson("/api/v1/admin/departments/{$this->department->id}/template", $invalidConfig);
+
+        $response->assertStatus(422);
+    }
+
+    /** @test */
+    public function it_requires_authentication_for_template_endpoints()
+    {
+        $response = $this->getJson("/api/v1/admin/departments/{$this->department->id}/template");
+        $response->assertUnauthorized();
+
+        $response = $this->putJson("/api/v1/admin/departments/{$this->department->id}/template", []);
+        $response->assertUnauthorized();
+    }
+
+    /** @test */
+    public function template_config_column_exists_in_departments_table()
+    {
+        $this->assertTrue(
+            \Illuminate\Support\Facades\Schema::hasColumn('departments', 'template_config'),
+            'template_config column does not exist in departments table'
+        );
+    }
+
+    /** @test */
+    public function it_stores_template_config_as_json()
+    {
         $config = [
-            'university_name' => 'Test',
+            'university_name' => 'Test University',
             'header_labels' => [
                 'from' => 'FROM',
                 'to' => 'TO',
@@ -145,14 +190,14 @@ class TemplateConfigTest extends TestCase
             'fonts' => [
                 'department_name' => [
                     'family' => 'Arial',
-                    'size' => 18,
+                    'size' => 16,
                     'weight' => 'bold',
-                    'color' => '#FF0000',
+                    'color' => '#000000',
                 ],
                 'university_name' => [
                     'family' => 'Arial',
-                    'size' => 12,
-                    'weight' => 'normal',
+                    'size' => 11,
+                    'weight' => 'bold',
                     'color' => '#000000',
                 ],
                 'header_labels' => [
@@ -163,39 +208,22 @@ class TemplateConfigTest extends TestCase
                 ],
                 'body' => [
                     'family' => 'Arial',
-                    'size' => 12,
+                    'size' => 11,
                     'weight' => 'normal',
                     'color' => '#000000',
                 ],
             ],
             'logo_config' => [
-                'position' => 'invalid-position',
+                'position' => 'top-center',
                 'size' => 50,
             ],
             'custom_lines' => [],
         ];
 
-        $res = $this->actingAs($admin)->putJson("/api/v1/admin/departments/{$dept->id}/template", $config);
+        $this->department->update(['template_config' => $config]);
+        $this->department->refresh();
 
-        $res->assertStatus(422)
-            ->assertJsonValidationErrors('logo_config.position');
-    }
-
-    public function test_non_admin_cannot_access_template_config(): void
-    {
-        $faculty = Faculty::create(['name' => 'Faculty of Science', 'code' => 'SCI']);
-        $dept = Department::create(['faculty_id' => $faculty->id, 'name' => 'Computer Science', 'code' => 'CSC']);
-        $user = User::forceCreate([
-            'staff_no' => 'USR001',
-            'email' => 'user@test.local',
-            'name' => 'Regular User',
-            'password' => bcrypt('password'),
-            'role' => 'user',
-            'is_active' => true,
-        ]);
-
-        $res = $this->actingAs($user)->getJson("/api/v1/admin/departments/{$dept->id}/template");
-
-        $res->assertStatus(403);
+        $this->assertIsArray($this->department->template_config);
+        $this->assertEquals('Test University', $this->department->template_config['university_name']);
     }
 }

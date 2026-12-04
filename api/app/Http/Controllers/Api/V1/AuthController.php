@@ -71,7 +71,6 @@ class AuthController extends Controller
             'name' => $u->name,
             'email' => $u->email,
             'role' => $u->role,
-            'title' => $u->title,
             'unit_id' => $u->unit_id,
             'is_executive' => (bool)$u->is_executive,
             'can_send_global_broadcast' => (bool)$u->can_send_global_broadcast,

@@ -30,6 +30,11 @@ interface TemplateConfig {
     position: 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right' | 'none';
     size: number;
   };
+  additional_logo_config?: {
+    position: 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right' | 'none';
+    size: number;
+    use_department_logo?: boolean;
+  };
   custom_lines: Array<{
     text: string;
     position: 'before_heading' | 'after_heading';
@@ -165,8 +170,9 @@ export function TemplateEditor({ departmentId, departmentName }: { departmentId:
         date: todayIso(),
         subject: 'Sample Memo Subject',
         body: 'This is a preview of your customized memo template. The layout, fonts, and styling you configure will be applied to all memos sent from this department.\n\nYou can customize the university name, header labels, fonts, logo position, and add custom lines to match your department\'s requirements.',
-        signature: { name: 'Preview User', title: 'Sample Title', unit: 'Sample Unit' },
+        signature: { name: 'Preview User', title: '', unit: 'Sample Unit' },
         reference_number: 'UI/SAMPLE/2024/0001',
+        template_config: config as any,
       }
     : null;
 
@@ -421,9 +427,12 @@ export function TemplateEditor({ departmentId, departmentName }: { departmentId:
           {/* Logo Configuration */}
           <div className="card p-5">
             <h2 className="mb-4 text-lg font-bold">Logo Configuration</h2>
+            <p className="mb-4 text-sm text-ink-soft">
+              Position the university crest and department logo independently.
+            </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-sm font-bold">
-                Position
+                University crest position
                 <select
                   className="field mt-1"
                   value={config.logo_config.position}
@@ -439,7 +448,7 @@ export function TemplateEditor({ departmentId, departmentName }: { departmentId:
                 </select>
               </label>
               <label className="block text-sm font-bold">
-                Size (px)
+                University crest size (px)
                 <input
                   className="field mt-1"
                   type="number"
@@ -448,6 +457,44 @@ export function TemplateEditor({ departmentId, departmentName }: { departmentId:
                   value={config.logo_config.size}
                   onChange={(e) =>
                     updateConfig('logo_config', { ...config.logo_config, size: parseInt(e.target.value) })
+                  }
+                />
+              </label>
+              <label className="block text-sm font-bold">
+                Department logo position
+                <select
+                  className="field mt-1"
+                  value={config.additional_logo_config?.position ?? 'none'}
+                  onChange={(e) => updateConfig('additional_logo_config', {
+                    ...config.additional_logo_config,
+                    position: e.target.value as any,
+                    size: config.additional_logo_config?.size ?? 50,
+                    use_department_logo: true,
+                  })}
+                >
+                  {LOGO_POSITIONS.map((pos) => (
+                    <option key={pos.value} value={pos.value}>
+                      {pos.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-sm font-bold">
+                Department logo size (px)
+                <input
+                  className="field mt-1"
+                  type="number"
+                  min="30"
+                  max="100"
+                  disabled={!config.additional_logo_config || config.additional_logo_config.position === 'none'}
+                  value={config.additional_logo_config?.size ?? 50}
+                  onChange={(e) =>
+                    updateConfig('additional_logo_config', {
+                      ...config.additional_logo_config,
+                      position: config.additional_logo_config?.position ?? 'top-left',
+                      size: parseInt(e.target.value),
+                      use_department_logo: true,
+                    })
                   }
                 />
               </label>

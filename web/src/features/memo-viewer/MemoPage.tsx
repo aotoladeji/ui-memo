@@ -53,10 +53,12 @@ export default function MemoPage() {
       body: t.body || '',
       signature: {
         name: t.signature_name || '',
-        title: t.signature_title || '',
+        title: '',
         unit: t.signature_unit || ''
       },
-      reference_number: t.reference_number
+      reference_number: t.reference_number,
+      template_config: t.template_config,
+      template_preset: t.template_preset,
     };
   }, [data, me]);
 

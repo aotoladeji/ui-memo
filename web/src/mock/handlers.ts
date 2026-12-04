@@ -11,7 +11,7 @@ const created = (data: unknown): Out => ({ status: 201, data });
 const noContent = (): Out => ({ status: 204, data: undefined });
 
 const need = (c: Ctx): DUser => { if (!c.me) throw new HttpError(401, 'Unauthenticated.'); return c.me; };
-const lite = (u: DUser) => ({ id: u.id, name: u.name, title: u.title, unit_id: u.unit_id });
+const lite = (u: DUser) => ({ id: u.id, name: u.name, unit_id: u.unit_id });
 const shape = (u: DUser, db: DB) => {
   const unit = u.unit_id ? db.units.find((x) => x.id === u.unit_id) : null;
   const department = unit ? db.departments.find((d) => d.id === unit.department_id) : null;
@@ -22,7 +22,7 @@ const shape = (u: DUser, db: DB) => {
     name: u.name, 
     email: u.email, 
     role: u.role, 
-    title: u.title, 
+     
     unit_id: u.unit_id,
     is_executive: u.is_executive, 
     can_send_global_broadcast: u.can_send_global_broadcast,
@@ -60,7 +60,7 @@ function memoShow(c: Ctx) {
   if (row && !row.read_at) { row.read_at = new Date().toISOString(); persist(db); }
   const doc = db.docs.find((d) => d.memo_id === id)!;
   const authorIds = new Set([...v.notes.map((n) => n.author_id), ...v.replies.map((r) => r.author_id), ...v.annotations.map((a) => a.author_id), ...v.minutes.map((m) => m.author_id), ...v.minuteReplies.map((r) => r.author_id)]);
-  const authors = Object.fromEntries(db.users.filter((u) => authorIds.has(u.id)).map((u) => [u.id, { id: u.id, name: u.name, title: u.title, is_executive: u.is_executive }]));
+  const authors = Object.fromEntries(db.users.filter((u) => authorIds.has(u.id)).map((u) => [u.id, { id: u.id, name: u.name,  is_executive: u.is_executive }]));
   return ok({
     memo: { id: memo!.id, ref_no: memo!.ref_no, subject: memo!.subject, priority: memo!.priority, status: memo!.status, routing_type: memo!.routing_type, created_by: memo!.created_by },
     route: { id: route.id, kind: route.kind, depth: route.depth },
@@ -99,7 +99,7 @@ function forward(c: Ctx, dry: boolean) {
       const u = db.users.find((x) => x.id === uid);
       return {
         recipient_id: uid,
-        recipient: { id: uid, name: u?.name ?? '', title: u?.title ?? null },
+        recipient: { id: uid, name: u?.name ?? '' },
         notes: v.notes,
         annotations: v.annotations,
         replies: v.replies,
@@ -158,7 +158,7 @@ on('get', '/memos', (c) => {
     .sort((a, b) => b.id - a.id).map((m) => {
       const a = db.users.find((u) => u.id === m.created_by)!;
       const unread = db.recipients.some((r) => r.memo_id === m.id && r.user_id === me.id && !r.read_at && m.created_by !== me.id);
-      return { id: m.id, ref_no: m.ref_no, subject: m.subject, priority: m.priority, status: m.status, sent_at: m.sent_at, unread, author: { id: a.id, name: a.name, title: a.title } };
+      return { id: m.id, ref_no: m.ref_no, subject: m.subject, priority: m.priority, status: m.status, sent_at: m.sent_at, unread, author: { id: a.id, name: a.name } };
     });
   const total = allRows.length;
   const lastPage = Math.max(1, Math.ceil(total / perPage));

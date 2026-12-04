@@ -91,7 +91,6 @@ function Thread({ note }: { note: Note }) {
       
       {!collapsed && (
         <>
-          {author?.title && <p className="text-xs text-gray-600 mb-1">{author.title}</p>}
           <p className="mt-1 whitespace-pre-wrap text-gray-800">{note.body}</p>
           {open && <p className="mt-2 inline-block rounded bg-red-400 px-2 py-0.5 text-xs font-bold text-white shadow-sm">Requires action or reply</p>}
           {note.status === 'resolved' && <p className="mt-2 flex items-center gap-1 text-xs text-green-700"><CheckCircle2 size={12} /> Resolved</p>}

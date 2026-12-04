@@ -1,6 +1,6 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FileText, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, FileText, Upload } from 'lucide-react';
 import { api, errorText } from '@/shared/api';
 import { useAuth } from '@/features/auth/authStore';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
@@ -10,6 +10,8 @@ import { TemplateFields, TemplateForm } from '@/features/memo-template/TemplateF
 import { TemplateSheet } from '@/features/memo-template/TemplateSheet';
 import { UserPicker } from '@/shared/UserPicker';
 import type { UserLite } from '@/shared/types';
+import { loadCustomPresets, loadSelectedPreset } from '@/shared/templatePresets';
+import { resolveTemplateConfig } from '@/shared/templatePresetConfig';
 
 type Mode = 'template' | 'upload';
 
@@ -33,21 +35,33 @@ export default function ComposePage() {
     from_name: me.name,
     from_staff_no: me.staff_no || '',
     signature_name: me.name,
-    signature_title: me.title || '',
+    signature_title: '',
     signature_unit: me.unit_name || ''
   });
   const [referenceNumber, setReferenceNumber] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const canGlobal = me.role === 'super_admin' || me.can_send_global_broadcast;
-  const [templateConfig, setTemplateConfig] = useState<any>(null);
+  const [departmentConfig, setDepartmentConfig] = useState<any>(null);
+  const selectedPreset = loadSelectedPreset(me.id);
+  const customPresets = loadCustomPresets(me.id);
+  const selectedCustom = customPresets.find((p) => p.id === selectedPreset.customId);
+  const baseDeptConfig = departmentConfig ? { ...departmentConfig, hide_department_name: true } : { hide_department_name: true, university_name: 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA', header_labels:{from:'FROM',to:'TO',thru:'THRU',date:'DATE',ref:'REF',subject:'SUBJECT'}, fonts:{department_name:{family:'Times New Roman',size:16,weight:'bold',color:'#000000'},university_name:{family:'Times New Roman',size:11,weight:'bold',color:'#000000'},header_labels:{family:'Times New Roman',size:12,weight:'bold',color:'#000000'},body:{family:'Times New Roman',size:12,weight:'normal',color:'#000000'}}, logo_config:{position:'top-center',size:50}, custom_lines:[] };
+  const activeTemplateConfig = selectedPreset.mode === 'default' ? baseDeptConfig as any : resolveTemplateConfig(selectedPreset.mode, baseDeptConfig, selectedCustom?.config);
 
-  // Fetch template config if user has a department
+  const moveThru = (idx: number, dir: -1 | 1) => {
+    const next = [...thruUsers];
+    const target = idx + dir;
+    if (target < 0 || target >= next.length) return;
+    [next[idx], next[target]] = [next[target], next[idx]];
+    setThruUsers(next);
+  };
+
   useMemo(() => {
     if (me.department_id) {
       api.get(`/admin/departments/${me.department_id}/template`)
-        .then(res => setTemplateConfig(res.data.template_config))
-        .catch(() => setTemplateConfig(null));
+        .then(res => setDepartmentConfig(res.data.template_config))
+        .catch(() => setDepartmentConfig(null));
     }
   }, [me.department_id]);
 
@@ -66,8 +80,9 @@ export default function ComposePage() {
     body: f.body,
     signature: { name: f.signature_name, title: f.signature_title, unit: f.signature_unit },
     reference_number: referenceNumber || undefined,
-    template_config: templateConfig,
-  }), [f, me, referenceNumber, templateConfig]);
+    template_config: activeTemplateConfig,
+    template_preset: { mode: selectedPreset.mode, custom_id: selectedPreset.customId, custom_name: selectedCustom?.name },
+  }), [f, me, referenceNumber, activeTemplateConfig, selectedPreset.mode, selectedPreset.customId, selectedCustom?.name]);
   const pages = paginate(f.body).length;
 
   const submit = async (e: FormEvent) => {
@@ -89,10 +104,11 @@ export default function ComposePage() {
             from_name: f.from_name,
             from_staff_no: f.from_staff_no,
             signature_name: f.signature_name,
-            signature_title: f.signature_title,
+            signature_title: '',
             signature_unit: f.signature_unit,
             reference_number: referenceNumber || undefined,
-            template_config: templateConfig,
+            template_config: activeTemplateConfig,
+            template_preset: { mode: selectedPreset.mode, custom_id: selectedPreset.customId, custom_name: selectedCustom?.name },
           } })).data.id;
       } else {
         if (!file) return;
@@ -198,12 +214,15 @@ export default function ComposePage() {
                       <div key={u.id} className="flex items-center gap-2 rounded border border-surface-line bg-surface px-2 py-1 text-sm">
                         <span className="font-mono text-xs text-ink-soft">#{idx + 1}</span>
                         <span className="flex-1">{u.name}</span>
-                        <button type="button" onClick={() => setThruUsers(thruUsers.filter((_, i) => i !== idx))} className="text-ink-soft hover:text-ink">×</button>
+                        {idx === 0 && <span className="rounded bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">First</span>}
+                        <button type="button" disabled={idx === 0} onClick={() => moveThru(idx, -1)} className="text-ink-soft hover:text-ink disabled:opacity-30" title="Move earlier" aria-label={`Move ${u.name} earlier`}><ArrowUp size={14} /></button>
+                        <button type="button" disabled={idx === thruUsers.length - 1} onClick={() => moveThru(idx, 1)} className="text-ink-soft hover:text-ink disabled:opacity-30" title="Move later" aria-label={`Move ${u.name} later`}><ArrowDown size={14} /></button>
+                        <button type="button" onClick={() => setThruUsers(thruUsers.filter((_, i) => i !== idx))} className="text-ink-soft hover:text-ink" title="Remove" aria-label={`Remove ${u.name}`}>A-</button>
                       </div>
                     ))}
                   </div>
                 )}
-                <p className="mt-1 text-xs text-ink-soft">Approvers must forward in this order before recipients receive the memo.</p>
+                <p className="mt-1 text-xs text-ink-soft">Use the arrows to set who sees it first, next, and last. Approvers must forward in this order before recipients receive the memo.</p>
               </div>
               
               <div>

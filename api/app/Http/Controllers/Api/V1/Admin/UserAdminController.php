@@ -33,7 +33,7 @@ class UserAdminController extends Controller
     {
         $d = $r->validate([
             'staff_no' => 'required|max:30|unique:users', 'name' => 'required|max:160', 'email' => 'required|email|unique:users',
-            'password' => 'required|min:10', 'unit_id' => 'required|exists:units,id', 'title' => 'nullable|max:120',
+            'password' => 'required|min:10', 'unit_id' => 'required|exists:units,id',
             'role' => 'required|in:admin,unit_head,staff', 'is_executive' => 'boolean',
             'position' => 'nullable|in:HOD,Dean,VC,DVC,Registrar,Bursar,Director',
         ]);
@@ -53,7 +53,6 @@ class UserAdminController extends Controller
         abort_unless($this->scope->canUser($r->user(), $user), 403);
         $d = $r->validate([
             'name' => 'sometimes|max:160', 
-            'title' => 'nullable|max:120', 
             'email' => 'sometimes|email|unique:users,email,' . $user->id,
             'staff_no' => 'sometimes|max:30|unique:users,staff_no,' . $user->id,
             'unit_id' => 'sometimes|exists:units,id',

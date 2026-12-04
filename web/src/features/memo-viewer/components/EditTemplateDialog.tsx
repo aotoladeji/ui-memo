@@ -17,7 +17,7 @@ export function EditTemplateDialog({ open, onClose, memoId, template, onSaved }:
     from_name: template.from_name,
     from_staff_no: template.from_staff_no,
     signature_name: template.signature.name,
-    signature_title: template.signature.title,
+    signature_title: '' ,
     signature_unit: template.signature.unit
   });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);

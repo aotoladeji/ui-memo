@@ -27,7 +27,7 @@ class MemoController extends Controller
         $perPage = min(self::MAX_PER_PAGE, max(1, (int) ($d['per_page'] ?? self::DEFAULT_PER_PAGE)));
 
         $q = Memo::visibleTo($user)
-            ->with(['author.unit.department'])
+            ->with(['author.unit.department','document'])
             ->latest('memos.id');
 
         match ($box) {
@@ -65,6 +65,8 @@ class MemoController extends Controller
             $unread = $m->created_by !== $user->id && isset($unreadMemoIds[$m->id]);
             $awaitingThruForward = isset($thruPendingMemoIds[$m->id]);
 
+            $doc = $m->document;
+            $tpl = $doc?->kind === 'template' ? ($doc->template_data ?? null) : null;
             return [
                 'id' => $m->id,
                 'ref_no' => $m->ref_no,
@@ -74,10 +76,25 @@ class MemoController extends Controller
                 'sent_at' => $m->sent_at,
                 'unread' => $unread,
                 'awaiting_thru_forward' => $awaitingThruForward,
+                'template_preset' => $tpl['template_preset'] ?? null,
+                'preview' => $tpl ? [
+                    'department_id' => $tpl['department_id'] ?? null,
+                    'department_name' => $tpl['department_name'] ?? '',
+                    'office_line' => $tpl['office_line'] ?? '',
+                    'from_name' => $tpl['from_name'] ?? '',
+                    'from_staff_no' => $tpl['from_staff_no'] ?? '',
+                    'to' => $tpl['to'] ?? '',
+                    'thru' => $tpl['thru'] ?? [],
+                    'cc' => $tpl['cc'] ?? [],
+                    'date' => $tpl['date'] ?? '',
+                    'body' => $tpl['body'] ?? '',
+                    'signature' => $tpl['signature'] ?? ['name' => $author?->name ?? '', 'title' => '', 'unit' => ''],
+                    'reference_number' => $tpl['reference_number'] ?? null,
+                    'template_config' => $tpl['template_config'] ?? null,
+                ] : null,
                 'author' => [
                     'id' => $author?->id,
                     'name' => $author?->name ?? '',
-                    'title' => $author?->title,
                     'department' => $dept,
                 ],
             ];
@@ -147,9 +164,11 @@ class MemoController extends Controller
             }
             $template['signature'] = [
                 'name' => $user->name,
-                'title' => $user->title ?? '',
+                'title' => '',
                 'unit' => $unit?->name ?? '',
             ];
+            $template['template_preset'] = $template['template_preset'] ?? null;
+            $template['template_config'] = $template['template_config'] ?? null;
 
             $d['routing_type'] = $routing;
             $memo = $initiate->handleTemplate($user, $d, $template);
@@ -214,7 +233,7 @@ class MemoController extends Controller
             }
             $merged['signature'] = [
                 'name' => $u->name,
-                'title' => $u->title ?? '',
+                
                 'unit' => $unit?->name ?? '',
             ];
             if (isset($newTemplate['thru']) && is_array($newTemplate['thru'])) {
@@ -270,7 +289,7 @@ class MemoController extends Controller
             ->filter();
 
         $names = User::whereIn('id', $authorIds)
-            ->get(['id', 'name', 'title', 'is_executive'])
+            ->get(['id', 'name', 'is_executive'])
             ->keyBy('id');
 
         return [

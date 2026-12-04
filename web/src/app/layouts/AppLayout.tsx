@@ -99,7 +99,7 @@ export default function AppLayout() {
         )}
         <div className="mt-auto border-t border-surface-line pt-3 text-sm">
           <p className="font-bold">{me?.name}</p>
-          <p className="mb-2 text-ink-soft">{me?.title ?? me?.role}</p>
+          <p className="mb-2 text-ink-soft">{me?.role}</p>
           <button
             className="btn btn-ghost w-full"
             onClick={async () => {

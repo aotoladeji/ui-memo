@@ -31,7 +31,6 @@ export function UserPicker({ value, onChange, single, placeholder = 'Search name
             <li key={u.id}>
               <button className="flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-brand-50" onClick={() => pick(u)}>
                 <span className="font-bold">{u.name}</span>
-                {u.title && <span className="text-ink-soft">{u.title}</span>}
               </button>
             </li>
           ))}

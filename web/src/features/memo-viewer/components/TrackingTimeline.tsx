@@ -45,9 +45,6 @@ export function TrackingTimeline({ tracking }: { tracking: TrackingStatus }) {
                       </span>
                     )}
                   </div>
-                  {recipient.user.title && (
-                    <p className="text-xs text-ink-soft">{recipient.user.title}</p>
-                  )}
                   <div className="mt-1 space-y-0.5 text-xs">
                     {recipient.delivered_at && (
                       <p className="text-ink-soft">
@@ -110,9 +107,6 @@ export function TrackingTimeline({ tracking }: { tracking: TrackingStatus }) {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-sm">{recipient.user.name}</p>
-                  {recipient.user.title && (
-                    <p className="text-xs text-ink-soft">{recipient.user.title}</p>
-                  )}
                   <div className="mt-1 space-y-0.5 text-xs">
                     {recipient.delivered_at ? (
                       <>

@@ -3,7 +3,7 @@ import { samplePdf } from './pdf';
 export type Role = 'super_admin' | 'admin' | 'unit_head' | 'staff';
 export type Cls = 'standard' | 'executive' | 'confidential';
 
-export interface DUser { id: number; staff_no: string; name: string; email: string; password: string; role: Role; title: string | null; unit_id: number | null; is_executive: boolean; can_send_global_broadcast: boolean; is_active: boolean }
+export interface DUser { id: number; staff_no: string; name: string; email: string; password: string; role: Role; unit_id: number | null; is_executive: boolean; can_send_global_broadcast: boolean; is_active: boolean }
 export interface DMemo { id: number; ref_no: string; subject: string; created_by: number; origin_unit_id: number | null; routing_type: 'internal_unit' | 'peer' | 'global'; priority: string; status: 'draft' | 'sent' | 'closed'; sent_at: string | null }
 export interface DDoc { memo_id: number; kind?: 'template' | 'file'; mime: string; page_count: number; page_dims: { w: number; h: number }[] | null; file_key: string | null; template?: any }
 export interface DRoute { id: number; memo_id: number; parent_route_id: number | null; depth: number; path: string; kind: 'origin' | 'forward'; from_user_id: number; annotation_mode: 'all' | 'none'; note_mode: 'all' | 'none'; hidden_classifications: string[]; message: string | null }
@@ -26,8 +26,8 @@ export const files = new Map<string, ArrayBuffer>();   // uploaded originals liv
 export function nextId(db: DB, table: string): number { db.seq[table] = (db.seq[table] ?? 0) + 1; return db.seq[table]; }
 
 function seed(): DB {
-  const u = (id: number, staff_no: string, name: string, role: Role, unit_id: number | null, title: string, extra: Partial<DUser> = {}): DUser =>
-    ({ id, staff_no, name, email: `${staff_no.toLowerCase()}@ui.edu.ng`, password: 'ChangeMe#2026', role, title, unit_id, is_executive: false, can_send_global_broadcast: false, is_active: true, ...extra });
+  const u = (id: number, staff_no: string, name: string, role: Role, unit_id: number | null, extra: Partial<DUser> = {}): DUser =>
+    ({ id, staff_no, name, email: `${staff_no.toLowerCase()}@ui.edu.ng`, password: 'ChangeMe#2026', role, unit_id, is_executive: false, can_send_global_broadcast: false, is_active: true, ...extra });
   const db: DB = {
     seq: {},
     faculties: [{ id: 1, name: 'Faculty of Science', code: 'SCI' }, { id: 2, name: 'Administration', code: 'ADMIN' }],
@@ -41,12 +41,12 @@ function seed(): DB {
       { id: 3, department_id: 2, name: 'Office of the Vice-Chancellor', code: 'VC' }
     ],
     users: [
-      u(1, 'SA001', 'System Super Admin', 'super_admin', null, 'Super Administrator'),
-      u(2, 'VC001', 'Vice-Chancellor', 'staff', 3, 'Vice-Chancellor', { is_executive: true, can_send_global_broadcast: true }),
-      u(3, 'DVC01', 'Deputy Vice-Chancellor (Admin)', 'staff', 3, 'DVC (Administration)', { is_executive: true }),
-      u(4, 'HD001', 'ICT Unit Head', 'unit_head', 2, 'Head, ICT Unit'),
-      u(5, 'ST001', 'Ada Okafor', 'staff', 2, 'Systems Officer'),
-      u(6, 'ST002', 'Tunde Bello', 'staff', 2, 'Network Engineer'),
+      u(1, 'SA001', 'System Super Admin', 'super_admin', null),
+      u(2, 'VC001', 'Vice-Chancellor', 'staff', 3, { is_executive: true, can_send_global_broadcast: true }),
+      u(3, 'DVC01', 'Deputy Vice-Chancellor (Admin)', 'staff', 3, { is_executive: true }),
+      u(4, 'HD001', 'ICT Unit Head', 'unit_head', 2),
+      u(5, 'ST001', 'Ada Okafor', 'staff', 2),
+      u(6, 'ST002', 'Tunde Bello', 'staff', 2),
     ],
     memos: [], docs: [], routes: [], recipients: [], annotations: [], notes: [], replies: [], minutes: [], minuteReplies: [], rules: [],
   };

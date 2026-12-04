@@ -24,7 +24,7 @@ export default function PermissionManager() {
       <ul className="space-y-2">
         {data?.map((u) => (
           <li key={u.id} className="card flex items-center justify-between gap-4 p-4">
-            <span><span className="block font-bold">{u.name}</span><span className="text-sm text-ink-soft">{u.title ?? u.role} · {u.staff_no}{u.unit ? ` · ${u.unit.name}` : ''}</span></span>
+            <span><span className="block font-bold">{u.name}</span><span className="text-sm text-ink-soft">{u.role} · {u.staff_no}{u.unit ? ` · ${u.unit.name}` : ''}</span></span>
             <Switch checked={u.can_send_global_broadcast} label={`Allow ${u.name} to send global broadcasts`} disabled={toggle.isPending} onChange={(on) => toggle.mutate({ id: u.id, on })} />
           </li>
         ))}

@@ -2,7 +2,7 @@ export type Role = 'super_admin' | 'admin' | 'unit_head' | 'staff';
 export type Classification = 'standard' | 'executive' | 'confidential';
 
 export interface Me {
-  id: number; name: string; email: string; role: Role; title?: string | null;
+  id: number; name: string; email: string; role: Role; 
   unit_id: number | null; is_executive: boolean; can_send_global_broadcast: boolean;
   staff_no?: string;
   unit_name?: string | null;
@@ -27,7 +27,7 @@ export interface Ann {
   serverId?: number; page: number; tool: string; authorId: number;
   geometry: unknown; style?: unknown; classification?: Classification;
 }
-export interface AuthorInfo { id: number; name: string; title?: string | null; is_executive: boolean }
+export interface AuthorInfo { id: number; name: string; is_executive: boolean }
 export interface PageDim { w: number; h: number }
 export interface MemoView {
   memo: { 
@@ -44,7 +44,7 @@ export interface MemoView {
   annotations: { id: number; page_number: number; tool: string; geometry: unknown; style: unknown; classification: Classification; author_id: number }[];
   notes: Note[]; replies: Reply[]; minutes: Minute[]; minuteReplies: MinuteReply[]; authors: Record<string, AuthorInfo>;
 }
-export interface UserLite { id: number; name: string; title?: string | null }
+export interface UserLite { id: number; name: string }
 export interface ForwardPayload {
   recipient_ids: number[]; message?: string; include_annotations: boolean;
   note_mode: 'all' | 'none'; hidden_classifications: Array<'executive' | 'confidential'>;
@@ -52,7 +52,7 @@ export interface ForwardPayload {
 }
 
 export interface MemoRecipientTracking {
-  user: { id: number; name: string; title?: string | null; staff_no?: string };
+  user: { id: number; name: string; staff_no?: string };
   recipient_order?: number;
   delivered_at: string | null;
   read_at: string | null;

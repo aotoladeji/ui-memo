@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { api, errorText } from '@/shared/api';
 import { Dialog } from '@/shared/ui';
 import { UserPicker } from '@/shared/UserPicker';
@@ -15,6 +16,14 @@ export function SendDialog({ open, onClose, memoId, routing, onSent }: { open: b
   const [thru, setThru] = useState<UserLite[]>([]);
   const [err, setErr] = useState(''); 
   const [busy, setBusy] = useState(false);
+
+  const move = (idx: number, dir: -1 | 1) => {
+    const next = [...thru];
+    const target = idx + dir;
+    if (target < 0 || target >= next.length) return;
+    [next[idx], next[target]] = [next[target], next[idx]];
+    setThru(next);
+  };
   
   const send = async () => {
     setBusy(true); setErr('');
@@ -45,12 +54,19 @@ export function SendDialog({ open, onClose, memoId, routing, onSent }: { open: b
                   <div key={u.id} className="flex items-center gap-2 rounded border border-surface-line bg-surface px-2 py-1 text-sm">
                     <span className="font-mono text-xs text-ink-soft">#{idx + 1}</span>
                     <span className="flex-1">{u.name}</span>
-                    <button type="button" onClick={() => setThru(thru.filter((_, i) => i !== idx))} className="text-ink-soft hover:text-ink">×</button>
+                    {idx === 0 && <span className="rounded bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">First</span>}
+                    <button type="button" disabled={idx === 0} onClick={() => move(idx, -1)} className="text-ink-soft hover:text-ink disabled:opacity-30" title="Move earlier" aria-label={`Move ${u.name} earlier`}>
+                      <ArrowUp size={14} />
+                    </button>
+                    <button type="button" disabled={idx === thru.length - 1} onClick={() => move(idx, 1)} className="text-ink-soft hover:text-ink disabled:opacity-30" title="Move later" aria-label={`Move ${u.name} later`}>
+                      <ArrowDown size={14} />
+                    </button>
+                    <button type="button" onClick={() => setThru(thru.filter((_, i) => i !== idx))} className="text-ink-soft hover:text-ink" title="Remove" aria-label={`Remove ${u.name}`}>×</button>
                   </div>
                 ))}
               </div>
             )}
-            <p className="mt-1 text-xs text-ink-soft">Approvers must forward in this order before recipients receive the memo.</p>
+            <p className="mt-1 text-xs text-ink-soft">Use the arrows to set who sees it first, next, and last. Approvers must forward in this order before recipients receive the memo.</p>
           </div>
           
           <div>

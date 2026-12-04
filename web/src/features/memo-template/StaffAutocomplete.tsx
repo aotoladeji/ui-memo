@@ -5,7 +5,6 @@ import { api } from '@/shared/api';
 interface UserLite {
   id: number;
   name: string;
-  title?: string;
   unit_id: number | null;
 }
 
@@ -52,7 +51,7 @@ export function StaffAutocomplete({ value, onChange, placeholder, label, require
   };
 
   const selectSuggestion = (user: UserLite) => {
-    const formatted = user.title ? `${user.name}, ${user.title}` : user.name;
+    const formatted = user.name;
     setInputValue(formatted);
     onChange(formatted);
     setShowSuggestions(false);
@@ -84,7 +83,6 @@ export function StaffAutocomplete({ value, onChange, placeholder, label, require
                 onClick={() => selectSuggestion(user)}
               >
                 <span className="font-bold">{user.name}</span>
-                {user.title && <span className="text-ink-soft"> · {user.title}</span>}
               </button>
             </li>
           ))}

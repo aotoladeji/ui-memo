@@ -163,8 +163,6 @@ export function TemplateForm({ value, onChange }: { value: TemplateFields; onCha
         <label className="block text-sm font-bold">Name
           <input className="field mt-1" value={value.signature_name} readOnly disabled title="Auto-filled from your profile" /></label>
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block text-sm font-bold">Title
-            <input className="field mt-1" value={value.signature_title} readOnly disabled title="Auto-filled from your profile" /></label>
           <label className="block text-sm font-bold">Unit
             <input className="field mt-1" value={value.signature_unit} readOnly disabled title="Auto-filled from your profile" /></label>
         </div>

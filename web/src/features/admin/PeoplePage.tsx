@@ -5,8 +5,8 @@ import { useDocumentTitle } from '@/shared/useDocumentTitle';
 import { Dialog } from '@/shared/ui';
 import { Upload, UserPlus, Pencil, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
 
-interface Row { id: number; name: string; staff_no: string; email: string; title: string | null; role: string; position: string | null; is_active: boolean; is_executive: boolean; can_send_global_broadcast: boolean; unit_id: number; unit?: { id: number; name: string } }
-interface PreviewRow { row: number; data: { staff_no: string; name: string; email: string; title: string; faculty: string; department: string; designation: string; category: string } }
+interface Row { id: number; name: string; staff_no: string; email: string; role: string; position: string | null; is_active: boolean; is_executive: boolean; can_send_global_broadcast: boolean; unit_id: number; unit?: { id: number; name: string } }
+interface PreviewRow { row: number; data: { staff_no: string; name: string; email: string; faculty: string; department: string; designation: string; category: string } }
 interface ImportResult { success: boolean; preview?: PreviewRow[]; total?: number; preview_count?: number; file_path?: string; message?: string; imported?: number; failed?: number; errors?: any[]; mapping?: { faculties_created: string[]; departments_created: string[]; units_created: string[] } }
 interface PaginatedResponse { data: Row[]; current_page: number; last_page: number; per_page: number; total: number; from: number; to: number }
 
@@ -194,7 +194,7 @@ export default function PeoplePage() {
           </thead>
           <tbody>{paginatedData?.data.map((u) => (
             <tr key={u.id} className="border-b border-surface-line last:border-0">
-              <td className="p-3"><span className="font-bold">{u.name}</span>{u.title && <span className="block text-ink-soft">{u.title}</span>}</td>
+              <td className="p-3"><span className="font-bold">{u.name}</span></td>
               <td className="p-3">{u.staff_no}</td>
               <td className="p-3">{ROLE[u.role] ?? u.role}</td>
               <td className="p-3">{u.position ? POSITION[u.position] ?? u.position : '—'}</td>
@@ -415,7 +415,7 @@ export default function PeoplePage() {
 function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState({
-    staff_no: '', name: '', email: '', password: '', title: '', unit_id: '', role: 'staff', position: '', is_executive: false,
+    staff_no: '', name: '', email: '', password: '', unit_id: '', role: 'staff', position: '', is_executive: false,
   });
 
   const { data: units } = useQuery({
@@ -429,7 +429,7 @@ function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => voi
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-people'] });
       onClose();
-      setFormData({ staff_no: '', name: '', email: '', password: '', title: '', unit_id: '', role: 'staff', position: '', is_executive: false });
+      setFormData({ staff_no: '', name: '', email: '', password: '', unit_id: '', role: 'staff', position: '', is_executive: false });
     },
     onError: (error: any) => {
       alert(error.response?.data?.message || 'Failed to create user');
@@ -454,16 +454,6 @@ function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => voi
               onChange={(e) => setFormData({ ...formData, staff_no: e.target.value })} 
               className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors"
               placeholder="e.g., 28434"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-ink mb-1.5">Title</label>
-            <input 
-              type="text" 
-              value={formData.title} 
-              onChange={(e) => setFormData({ ...formData, title: e.target.value })} 
-              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors" 
-              placeholder="e.g., Professor, Dr, Mr, Mrs" 
             />
           </div>
         </div>
@@ -603,7 +593,7 @@ function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => voi
 function EditStaffModal({ open, onClose, user }: { open: boolean; onClose: () => void; user: Row | null }) {
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState({
-    staff_no: '', name: '', email: '', title: '', unit_id: '', role: 'staff', position: '', is_executive: false, can_send_global_broadcast: false,
+    staff_no: '', name: '', email: '', unit_id: '', role: 'staff', position: '', is_executive: false, can_send_global_broadcast: false,
   });
 
   // Update form data when user prop changes
@@ -613,7 +603,6 @@ function EditStaffModal({ open, onClose, user }: { open: boolean; onClose: () =>
         staff_no: user.staff_no || '',
         name: user.name || '',
         email: user.email || '',
-        title: user.title || '',
         unit_id: user.unit_id?.toString() || '',
         role: user.role || 'staff',
         position: user.position || '',
@@ -668,16 +657,6 @@ function EditStaffModal({ open, onClose, user }: { open: boolean; onClose: () =>
               onChange={(e) => setFormData({ ...formData, staff_no: e.target.value })} 
               className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors"
               placeholder="e.g., 28434"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-ink mb-1.5">Title</label>
-            <input 
-              type="text" 
-              value={formData.title} 
-              onChange={(e) => setFormData({ ...formData, title: e.target.value })} 
-              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors" 
-              placeholder="e.g., Professor, Dr, Mr, Mrs" 
             />
           </div>
         </div>
