@@ -164,7 +164,7 @@ class MemoController extends Controller
             }
             $template['signature'] = [
                 'name' => $user->name,
-                'title' => '',
+                'title' => $user->title ?? '',
                 'unit' => $unit?->name ?? '',
             ];
             $template['template_preset'] = $template['template_preset'] ?? null;
@@ -233,7 +233,7 @@ class MemoController extends Controller
             }
             $merged['signature'] = [
                 'name' => $u->name,
-                
+                'title' => $u->title ?? '',
                 'unit' => $unit?->name ?? '',
             ];
             if (isset($newTemplate['thru']) && is_array($newTemplate['thru'])) {

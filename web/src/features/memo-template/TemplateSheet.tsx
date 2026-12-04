@@ -435,6 +435,9 @@ export function TemplateSheet({
           <>
             <div style={{ marginTop: 26, fontSize: 12, lineHeight: "19px" }}>
               <p style={{ margin: 0 }}>{t.signature.name}</p>
+              {t.signature.title && (
+                <p style={{ margin: "8px 0 0" }}>{t.signature.title}</p>
+              )}
               {t.signature.unit && (
                 <p style={{ margin: "8px 0 0" }}>{t.signature.unit}</p>
               )}

@@ -134,14 +134,14 @@ describe('TemplateSheet', () => {
 
   it('positions the university crest and department logo independently', async () => {
     await as('st001@ui.edu.ng');
-    const config = {
+    const config: NonNullable<MemoTemplate['template_config']> = {
       university_name: UNIVERSITY.name,
       header_labels: { from: 'FROM', to: 'TO', thru: 'THRU', date: 'DATE', ref: 'REF', subject: 'SUBJECT' },
       fonts: {
-        department_name: { family: 'Times New Roman', size: 16, weight: 'bold', color: '#000000' },
-        university_name: { family: 'Times New Roman', size: 11, weight: 'bold', color: '#000000' },
-        header_labels: { family: 'Times New Roman', size: 12, weight: 'bold', color: '#000000' },
-        body: { family: 'Times New Roman', size: 12, weight: 'normal', color: '#000000' },
+        department_name: { family: 'Times New Roman', size: 16, weight: 'bold' as const, color: '#000000' },
+        university_name: { family: 'Times New Roman', size: 11, weight: 'bold' as const, color: '#000000' },
+        header_labels: { family: 'Times New Roman', size: 12, weight: 'bold' as const, color: '#000000' },
+        body: { family: 'Times New Roman', size: 12, weight: 'normal' as const, color: '#000000' },
       },
       logo_config: { position: 'top-right' as const, size: 50 },
       additional_logo_config: {
