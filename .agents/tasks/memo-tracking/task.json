@@ -1,0 +1,7 @@
+{
+  "task_id": "task-memo-tracking",
+  "task_description": "Implement memo tracking with THRU routing chain, delivery confirmation, and read receipts. When memos are sent with THRU persons, each must review and forward in hierarchical order before reaching TO recipients. Sender sees real-time progress (pending, forwarded, delivered, read) for every person in the chain.",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003"],
+  "blocked_reason": null
+}

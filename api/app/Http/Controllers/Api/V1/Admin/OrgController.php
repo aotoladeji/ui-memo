@@ -20,8 +20,15 @@ class OrgController extends Controller
     public function tree(Request $r)
     {
         $deptIds = $this->scope->departmentIds($r->user());
-        return Faculty::with(['departments' => fn ($q) => $deptIds === null ? $q : $q->whereIn('id', $deptIds),
-                              'departments.units'])->orderBy('name')->get();
+        $query = Faculty::with(['departments' => fn ($q) => $deptIds === null ? $q : $q->whereIn('id', $deptIds),
+                                'departments.units'])->orderBy('name');
+
+        // Handle pagination if requested
+        if ($r->has('page') || $r->has('per_page')) {
+            return $query->paginate($r->integer('per_page', 20));
+        }
+
+        return $query->get();
     }
 
     // Faculties

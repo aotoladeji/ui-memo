@@ -17,6 +17,7 @@ class UserAdminController extends Controller
         $deptIds = $this->scope->departmentIds($r->user());
         $s = trim((string) $r->query('q', ''));
         $users = User::with('unit:id,name,code,department_id')
+            ->where('is_active', true)  // Only show active users
             ->when($deptIds !== null, fn ($q) => $q->whereHas('unit', fn ($u) => $u->whereIn('department_id', $deptIds))->whereIn('role', ['staff', 'unit_head']))
             ->when($s, fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', "%$s%")->orWhere('staff_no', 'like', "$s%")))
             ->orderBy('name');
@@ -131,30 +132,70 @@ class UserAdminController extends Controller
     /** SuperAdmin only. Upload Excel file and preview data before import. */
     public function importPreview(Request $r)
     {
+        // Increase limits for large files
+        set_time_limit(300); // 5 minutes
+        ini_set('memory_limit', '512M');
+        
         $r->validate([
             'file' => 'required|file|mimes:xlsx,xls,csv|max:10240', // Max 10MB
         ]);
 
         $file = $r->file('file');
-        $filePath = $file->getRealPath();
+        
+        // Store file temporarily with a unique name
+        $filename = 'import_' . time() . '_' . uniqid() . '.' . $file->getClientOriginalExtension();
+        $filePath = $file->storeAs('temp', $filename);
+        $fullPath = storage_path('app/' . $filePath);
 
         $importer = new UsersImport();
-        $result = $importer->import($filePath);
+        $result = $importer->import($fullPath);
+        
+        // Add the file path to the result so we can use it later
+        if ($result['success']) {
+            $result['file_path'] = $filePath;
+        }
 
         return response()->json($result);
     }
 
-    /** SuperAdmin only. Process the previewed data and import users. */
+    /** SuperAdmin only. Process the full file and import all users. */
     public function importProcess(Request $r)
     {
+        // Increase limits significantly for large imports
+        set_time_limit(1800); // 30 minutes
+        ini_set('memory_limit', '2048M'); // 2GB
+        ini_set('max_execution_time', '1800');
+        
         $r->validate([
-            'preview' => 'required|array',
-            'preview.*.row' => 'required|integer',
-            'preview.*.data' => 'required|array',
+            'file_path' => 'required|string',
         ]);
 
+        $filePath = storage_path('app/' . $r->input('file_path'));
+        
+        if (!file_exists($filePath)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'File not found. Please upload again.',
+            ], 400);
+        }
+
         $importer = new UsersImport();
-        $result = $importer->process($r->input('preview'), $r->user());
+        
+        // Re-read the full file (not just preview)
+        $fileResult = $importer->import($filePath);
+        
+        if (!$fileResult['success']) {
+            return response()->json($fileResult, 400);
+        }
+        
+        // Get ALL rows from the file, not just preview
+        $allRows = $importer->getAllRows();
+        
+        // Process all rows
+        $result = $importer->process($allRows, $r->user());
+        
+        // Clean up temp file
+        @unlink($filePath);
 
         return response()->json($result);
     }

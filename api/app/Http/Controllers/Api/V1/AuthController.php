@@ -11,9 +11,21 @@ class AuthController extends Controller
 {
     public function login(Request $r)
     {
-        $d = $r->validate(['email' => 'required|email', 'password' => 'required|string']);
-        $u = User::where('email', $d['email'])->where('is_active', 1)->first();
-        abort_unless($u && Hash::check($d['password'], $u->password), 422, 'Email or password is incorrect.');
+        $d = $r->validate([
+            'email' => 'required|string', // Accept either email or staff number
+            'password' => 'required|string'
+        ]);
+        
+        // Try to find user by email or staff_no
+        $identifier = $d['email'];
+        $u = User::where(function($query) use ($identifier) {
+            $query->where('email', $identifier)
+                  ->orWhere('staff_no', $identifier);
+        })
+        ->where('is_active', 1)
+        ->first();
+        
+        abort_unless($u && Hash::check($d['password'], $u->password), 422, 'Email/Staff Number or password is incorrect.');
         return ['token' => $u->createToken('spa')->plainTextToken, 'user' => $this->shape($u), 'must_change_password' => (bool)$u->must_change_password];
     }
 

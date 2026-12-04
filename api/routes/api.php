@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Api\V1\{AnnotationController, AuthController, ForwardController, MemoController, MinuteController, NoteController, UserDirectoryController};
+use App\Http\Controllers\Api\V1\{AnnotationController, AuthController, ForwardController, MemoController, MemoTrackingController, MinuteController, NoteController, UserDirectoryController};
 use App\Http\Controllers\Api\V1\Admin\{OrgController, UserAdminController};
 use Illuminate\Support\Facades\Route;
 
@@ -40,6 +40,10 @@ Route::prefix('v1')->group(function () {
         // Forwarding with selective masking
         Route::post('memos/{memo}/forward', [ForwardController::class, 'store']);
         Route::post('memos/{memo}/forward-preview', [ForwardController::class, 'preview']);
+
+        // THRU routing and tracking
+        Route::get('memos/{memo}/tracking', [MemoTrackingController::class, 'show']);
+        Route::post('memos/{memo}/forward-thru', [MemoTrackingController::class, 'forwardThru']);
 
         // Department logo (viewable by authenticated users)
         Route::get('departments/{department}/logo', [OrgController::class, 'showLogo']);

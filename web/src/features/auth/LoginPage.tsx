@@ -39,10 +39,10 @@ export default function LoginPage() {
           <div className="flex flex-col items-center">
             <img src="/ui_logo.png" alt="University of Ibadan" className="mb-4 h-24 w-auto" />
             <h1 className="text-2xl font-bold text-center">University of Ibadan Memos</h1>
-            <p className="text-sm text-ink-soft text-center">Sign in with your staff email.</p>
+            <p className="text-sm text-ink-soft text-center">Sign in with your email or staff number.</p>
           </div>
-          <label className="block text-sm font-bold">Email
-            <input className="field mt-1" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <label className="block text-sm font-bold">Email or Staff Number
+            <input className="field mt-1" type="text" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email@ui.edu.ng or PF12345" required />
           </label>
           <label className="block text-sm font-bold">Password
             <input className="field mt-1" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />

@@ -3,11 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/shared/api';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
 import { Dialog } from '@/shared/ui';
-import { Upload, UserPlus, Pencil, Trash2 } from 'lucide-react';
+import { Upload, UserPlus, Pencil, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface Row { id: number; name: string; staff_no: string; email: string; title: string | null; role: string; position: string | null; is_active: boolean; is_executive: boolean; can_send_global_broadcast: boolean; unit_id: number; unit?: { id: number; name: string } }
 interface PreviewRow { row: number; data: { staff_no: string; name: string; email: string; title: string; faculty: string; department: string; designation: string; category: string } }
-interface ImportResult { success: boolean; preview?: PreviewRow[]; total?: number; message?: string; imported?: number; failed?: number; errors?: any[]; mapping?: { faculties_created: string[]; departments_created: string[]; units_created: string[] } }
+interface ImportResult { success: boolean; preview?: PreviewRow[]; total?: number; preview_count?: number; file_path?: string; message?: string; imported?: number; failed?: number; errors?: any[]; mapping?: { faculties_created: string[]; departments_created: string[]; units_created: string[] } }
+interface PaginatedResponse { data: Row[]; current_page: number; last_page: number; per_page: number; total: number; from: number; to: number }
 
 const ROLE: Record<string, string> = { super_admin: 'SuperAdmin', admin: 'Admin', unit_head: 'Unit Head', staff: 'Staff' };
 const POSITION: Record<string, string> = { HOD: 'Head of Department', Dean: 'Dean', VC: 'Vice-Chancellor', DVC: 'Deputy VC', Registrar: 'Registrar', Bursar: 'Bursar', Director: 'Director' };
@@ -15,16 +16,31 @@ const POSITION: Record<string, string> = { HOD: 'Head of Department', Dean: 'Dea
 export default function PeoplePage() {
   useDocumentTitle('People');
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(20);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [selectedUser, setSelectedUser] = useState<Row | null>(null);
   const [previewData, setPreviewData] = useState<PreviewRow[] | null>(null);
+  const [filePath, setFilePath] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   
   const queryClient = useQueryClient();
-  const { data } = useQuery({ queryKey: ['admin-people', q], queryFn: async () => (await api.get<{ data: Row[] }>('/admin/users', { params: { q } })).data.data });
+  
+  // Use paginated query
+  const { data: paginatedData } = useQuery({ 
+    queryKey: ['admin-people', q, page, perPage], 
+    queryFn: async () => (await api.get<PaginatedResponse>('/admin/users', { params: { q, page, per_page: perPage } })).data 
+  });
+  
+  const { data: currentUser } = useQuery({ queryKey: ['auth-me'], queryFn: async () => (await api.get('/auth/me')).data });
+  
+  // Reset to page 1 when search changes
+  useEffect(() => {
+    setPage(1);
+  }, [q]);
   
   const uploadMutation = useMutation({
     mutationFn: async (file: File) => {
@@ -35,6 +51,7 @@ export default function PeoplePage() {
     onSuccess: (data) => {
       if (data.success && data.preview) {
         setPreviewData(data.preview);
+        setFilePath(data.file_path || null);
         setImportResult(null);
       } else {
         alert(data.message || 'Failed to process file');
@@ -46,12 +63,13 @@ export default function PeoplePage() {
   });
 
   const processMutation = useMutation({
-    mutationFn: async (preview: PreviewRow[]) => {
-      return (await api.post<ImportResult>('/admin/users/import-process', { preview })).data;
+    mutationFn: async (file_path: string) => {
+      return (await api.post<ImportResult>('/admin/users/import-process', { file_path })).data;
     },
     onSuccess: (data) => {
       setImportResult(data);
       setPreviewData(null);
+      setFilePath(null);
       queryClient.invalidateQueries({ queryKey: ['admin-people'] });
     },
     onError: (error: any) => {
@@ -72,12 +90,13 @@ export default function PeoplePage() {
   };
 
   const handleImportConfirm = () => {
-    if (previewData) processMutation.mutate(previewData);
+    if (filePath) processMutation.mutate(filePath);
   };
 
   const handleCloseModal = () => {
     setShowImportModal(false);
     setPreviewData(null);
+    setFilePath(null);
     setImportResult(null);
   };
 
@@ -97,7 +116,6 @@ export default function PeoplePage() {
       queryClient.invalidateQueries({ queryKey: ['admin-people'] });
       setShowDeleteDialog(false);
       setSelectedUser(null);
-      alert('Staff member deleted successfully');
     },
     onError: (error: any) => {
       alert(error.response?.data?.message || 'Failed to delete user');
@@ -131,7 +149,36 @@ export default function PeoplePage() {
           </button>
         </div>
       </div>
+      
       <input className="field mb-4" placeholder="Search name or staff no." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search people" />
+      
+      {/* Pagination info and controls */}
+      <div className="mb-3 flex items-center justify-between text-sm">
+        <div className="text-ink-soft">
+          {paginatedData && paginatedData.total > 0 ? (
+            <>Showing {paginatedData.from}–{paginatedData.to} of {paginatedData.total} results</>
+          ) : (
+            <>No results</>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="text-ink-soft">Items per page:</label>
+          <select
+            className="field px-2 py-1 text-sm"
+            value={perPage}
+            onChange={(e) => {
+              setPerPage(Number(e.target.value));
+              setPage(1);
+            }}
+          >
+            <option value={10}>10</option>
+            <option value={20}>20</option>
+            <option value={50}>50</option>
+            <option value={100}>100</option>
+          </select>
+        </div>
+      </div>
+      
       <div className="card overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-surface-line bg-surface">
@@ -145,7 +192,7 @@ export default function PeoplePage() {
               <th className="p-3 text-center">Actions</th>
             </tr>
           </thead>
-          <tbody>{data?.map((u) => (
+          <tbody>{paginatedData?.data.map((u) => (
             <tr key={u.id} className="border-b border-surface-line last:border-0">
               <td className="p-3"><span className="font-bold">{u.name}</span>{u.title && <span className="block text-ink-soft">{u.title}</span>}</td>
               <td className="p-3">{u.staff_no}</td>
@@ -164,8 +211,13 @@ export default function PeoplePage() {
                   </button>
                   <button
                     onClick={() => handleDeleteClick(u)}
-                    className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                    title="Delete staff member"
+                    disabled={currentUser?.id === u.id}
+                    className={`p-2 rounded-lg transition-colors ${
+                      currentUser?.id === u.id 
+                        ? 'text-gray-400 cursor-not-allowed' 
+                        : 'text-red-600 hover:bg-red-50'
+                    }`}
+                    title={currentUser?.id === u.id ? "Cannot delete yourself" : "Delete staff member"}
                   >
                     <Trash2 size={18} />
                   </button>
@@ -175,6 +227,29 @@ export default function PeoplePage() {
         </table>
       </div>
 
+      {/* Pagination Controls */}
+      {paginatedData && paginatedData.last_page > 1 && (
+        <div className="mt-4 flex items-center justify-center gap-4">
+          <button
+            className="btn btn-ghost flex items-center gap-1"
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page === 1}
+          >
+            <ChevronLeft size={16} /> Previous
+          </button>
+          <span className="text-sm text-ink-soft">
+            Page {paginatedData.current_page} of {paginatedData.last_page}
+          </span>
+          <button
+            className="btn btn-ghost flex items-center gap-1"
+            onClick={() => setPage((p) => Math.min(paginatedData.last_page, p + 1))}
+            disabled={page === paginatedData.last_page}
+          >
+            Next <ChevronRight size={16} />
+          </button>
+        </div>
+      )}
+
       <Dialog open={showImportModal} onClose={handleCloseModal} title="Import Staff from Excel" wide>
         <div className="space-y-4">
           <div className="rounded bg-brand-50 p-3 text-sm">
@@ -183,6 +258,7 @@ export default function PeoplePage() {
             <p className="text-ink-soft mt-1">Optional columns: TITLE, Designation, Staff Category</p>
             <p className="text-ink-soft mt-1">Faculty and Department will be auto-matched or created if they don't exist.</p>
             <p className="text-ink-soft mt-1">Default password: <strong>UI@2026</strong> (users must change on first login)</p>
+            <p className="text-ink-soft mt-1 font-semibold">⏱️ Large files (1000+ rows) may take several minutes to process.</p>
           </div>
 
           {!previewData && !importResult && (
@@ -197,7 +273,12 @@ export default function PeoplePage() {
 
           {previewData && (
             <div>
-              <h3 className="font-semibold mb-2">Preview ({previewData.length} rows)</h3>
+              <h3 className="font-semibold mb-2">Preview ({previewData.length} rows shown)</h3>
+              {previewData.length >= 100 && (
+                <div className="mb-2 rounded bg-yellow-50 p-2 text-sm text-yellow-900">
+                  <p>⚠️ Showing first 100 rows only. All rows will be imported when you confirm.</p>
+                </div>
+              )}
               <div className="max-h-96 overflow-y-auto border border-surface-line rounded">
                 <table className="w-full text-sm">
                   <thead className="bg-surface sticky top-0">

@@ -12,6 +12,7 @@ class UsersImport
     private array $results = [];
     private array $errors = [];
     private array $preview = [];
+    private array $allRows = []; // Store all rows for full import
     private array $mappingResults = [];
 
     public function import(string $filePath): array
@@ -31,8 +32,11 @@ class UsersImport
             // Map header positions (case-insensitive)
             $headerMap = [];
             foreach ($headers as $index => $header) {
-                $lowerHeader = strtolower($header);
-                if (strpos($lowerHeader, 'pf') !== false || strpos($lowerHeader, 'number') !== false) {
+                $lowerHeader = strtolower(trim($header));
+                
+                // Match PF NUMBER specifically (must contain "pf" and "number" together, NOT phone)
+                if ((strpos($lowerHeader, 'pf') !== false && strpos($lowerHeader, 'number') !== false) || 
+                    $lowerHeader === 'pf number' || $lowerHeader === 'pfnumber' || $lowerHeader === 'staff no') {
                     $headerMap['staff_no'] = $index;
                 } elseif (strpos($lowerHeader, 'staff name') !== false || $lowerHeader === 'name') {
                     $headerMap['name'] = $index;
@@ -62,6 +66,10 @@ class UsersImport
             }
 
             // Process data rows (skip header)
+            // For large files, limit preview to first 100 rows but track total
+            $totalRows = 0;
+            $previewLimit = 100;
+            
             for ($i = 1; $i < count($rows); $i++) {
                 $row = $rows[$i];
                 if (empty(array_filter($row))) continue; // Skip empty rows
@@ -80,17 +88,29 @@ class UsersImport
                 // Skip rows with no staff number
                 if (empty($data['staff_no'])) continue;
 
-                $this->preview[] = [
+                $totalRows++;
+                
+                $rowData = [
                     'row' => $i + 1,
                     'data' => $data,
                 ];
+                
+                // Store ALL rows for processing
+                $this->allRows[] = $rowData;
+                
+                // Only add to preview if under limit
+                if (count($this->preview) < $previewLimit) {
+                    $this->preview[] = $rowData;
+                }
             }
 
             return [
                 'success' => true,
                 'preview' => $this->preview,
-                'total' => count($this->preview),
-                'format' => 'university', // Indicate format detected
+                'total' => $totalRows,
+                'preview_count' => count($this->preview),
+                'format' => 'university',
+                'message' => $totalRows > $previewLimit ? "Showing first {$previewLimit} of {$totalRows} rows" : null,
             ];
 
         } catch (\Exception $e) {
@@ -99,6 +119,11 @@ class UsersImport
                 'message' => 'Error reading file: ' . $e->getMessage(),
             ];
         }
+    }
+
+    public function getAllRows(): array
+    {
+        return $this->allRows;
     }
 
     public function process(array $previewData, User $actor): array
@@ -240,9 +265,10 @@ class UsersImport
         $faculty = Faculty::whereRaw('LOWER(REPLACE(REPLACE(name, " ", ""), "&", "AND")) = ?', [$facultyNameNormalized])->first();
         
         if (!$faculty) {
+            $code = $this->generateUniqueCode($facultyName, Faculty::class);
             $faculty = Faculty::create([
                 'name' => $facultyName,
-                'code' => $this->generateCode($facultyName),
+                'code' => $code,
             ]);
             $facultiesCreated[] = $facultyName;
         }
@@ -253,10 +279,11 @@ class UsersImport
             ->first();
         
         if (!$department) {
+            $code = $this->generateUniqueCode($departmentName, Department::class, ['faculty_id' => $faculty->id]);
             $department = Department::create([
                 'faculty_id' => $faculty->id,
                 'name' => $departmentName,
-                'code' => $this->generateCode($departmentName),
+                'code' => $code,
             ]);
             $departmentsCreated[] = $departmentName;
         }
@@ -267,10 +294,11 @@ class UsersImport
             ->first();
         
         if (!$unit) {
+            $code = $this->generateUniqueCode($departmentName, Unit::class, ['department_id' => $department->id]);
             $unit = Unit::create([
                 'department_id' => $department->id,
                 'name' => $departmentName,
-                'code' => $this->generateCode($departmentName),
+                'code' => $code,
             ]);
             $unitsCreated[] = $departmentName;
         }
@@ -298,34 +326,82 @@ class UsersImport
         return substr($code, 0, 10);
     }
 
+    private function generateUniqueCode(string $name, string $modelClass, array $extraConditions = []): string
+    {
+        // Start with the basic code
+        $baseCode = $this->generateCode($name);
+        $code = $baseCode;
+        $counter = 1;
+
+        // Keep trying until we find a unique code
+        while (true) {
+            $query = $modelClass::where('code', $code);
+            
+            // Add extra conditions (e.g., faculty_id for departments)
+            foreach ($extraConditions as $key => $value) {
+                $query->where($key, $value);
+            }
+            
+            if (!$query->exists()) {
+                return $code;
+            }
+            
+            // If code exists, append a number
+            $counter++;
+            $suffix = (string)$counter;
+            $maxBaseLength = 10 - strlen($suffix);
+            $code = substr($baseCode, 0, $maxBaseLength) . $suffix;
+        }
+    }
+
     private function mapDesignationToPosition(?string $designation): ?string
     {
         if (empty($designation)) return null;
 
-        $designationLower = strtolower($designation);
+        $designationLower = strtolower(trim($designation));
         
-        if (strpos($designationLower, 'vice-chancellor') !== false || strpos($designationLower, 'vice chancellor') !== false) {
+        // Vice-Chancellor
+        if (strpos($designationLower, 'vice-chancellor') !== false || 
+            strpos($designationLower, 'vice chancellor') !== false ||
+            strpos($designationLower, 'vc') === 0) {
             return 'VC';
         }
-        if (strpos($designationLower, 'deputy') !== false && strpos($designationLower, 'vice') !== false) {
+        
+        // Deputy Vice-Chancellor
+        if ((strpos($designationLower, 'deputy') !== false && strpos($designationLower, 'vice') !== false) ||
+            strpos($designationLower, 'dvc') !== false) {
             return 'DVC';
         }
+        
+        // Dean
         if (strpos($designationLower, 'dean') !== false) {
             return 'Dean';
         }
-        if (strpos($designationLower, 'head') !== false && strpos($designationLower, 'department') !== false) {
+        
+        // Head of Department
+        if ((strpos($designationLower, 'head') !== false && strpos($designationLower, 'department') !== false) ||
+            strpos($designationLower, 'hod') !== false) {
             return 'HOD';
         }
+        
+        // Registrar
         if (strpos($designationLower, 'registrar') !== false) {
             return 'Registrar';
         }
+        
+        // Bursar
         if (strpos($designationLower, 'bursar') !== false) {
             return 'Bursar';
         }
+        
+        // Director (various types)
         if (strpos($designationLower, 'director') !== false) {
             return 'Director';
         }
 
+        // For other designations (lecturers, officers, supervisors, etc.),
+        // return null as they are not executive positions
+        // These should be stored in a 'job_title' field if needed
         return null;
     }
 }

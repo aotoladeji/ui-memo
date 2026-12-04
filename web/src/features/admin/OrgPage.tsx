@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Building2, Upload, X } from "lucide-react";
+import { Building2, Upload, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { api, errorText } from "@/shared/api";
 import { useDocumentTitle } from "@/shared/useDocumentTitle";
 import { useAuth } from "@/features/auth/authStore";
@@ -29,10 +29,56 @@ export default function OrgPage() {
   const me = useAuth((s) => s.me);
   const isSuperAdmin = me?.role === "super_admin";
   const [showAddDept, setShowAddDept] = useState(false);
-  const { data } = useQuery({
+  const [searchFaculty, setSearchFaculty] = useState("");
+  const [searchDepartment, setSearchDepartment] = useState("");
+  const [searchUnit, setSearchUnit] = useState("");
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(10);
+
+  const { data: rawData } = useQuery({
     queryKey: ["org"],
     queryFn: async () => (await api.get<Fac[]>("/admin/org")).data,
   });
+
+  // Client-side filtering
+  const filteredData = useMemo(() => {
+    if (!rawData) return [];
+
+    return rawData
+      .filter((f) =>
+        f.name.toLowerCase().includes(searchFaculty.toLowerCase())
+      )
+      .map((f) => ({
+        ...f,
+        departments: f.departments
+          .filter((d) =>
+            d.name.toLowerCase().includes(searchDepartment.toLowerCase())
+          )
+          .map((d) => ({
+            ...d,
+            units: d.units.filter((u) =>
+              u.name.toLowerCase().includes(searchUnit.toLowerCase())
+            ),
+          })),
+      }))
+      .filter((f) => f.departments.length > 0);
+  }, [rawData, searchFaculty, searchDepartment, searchUnit]);
+
+  // Pagination
+  const totalPages = Math.ceil(filteredData.length / perPage);
+  const paginatedData = useMemo(() => {
+    const start = (page - 1) * perPage;
+    return filteredData.slice(start, start + perPage);
+  }, [filteredData, page, perPage]);
+
+  // Reset to page 1 when filters change
+  const handleFilterChange = (
+    setter: (val: string) => void,
+    value: string
+  ) => {
+    setter(value);
+    setPage(1);
+  };
 
   return (
     <div className="mx-auto max-w-3xl p-4 sm:p-6">
@@ -53,8 +99,61 @@ export default function OrgPage() {
         )}
       </div>
 
+      {/* Search Filters */}
+      <div className="mb-4 space-y-2">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <input
+            className="field"
+            placeholder="Search faculties..."
+            value={searchFaculty}
+            onChange={(e) => handleFilterChange(setSearchFaculty, e.target.value)}
+            aria-label="Search faculties"
+          />
+          <input
+            className="field"
+            placeholder="Search departments..."
+            value={searchDepartment}
+            onChange={(e) => handleFilterChange(setSearchDepartment, e.target.value)}
+            aria-label="Search departments"
+          />
+          <input
+            className="field"
+            placeholder="Search units..."
+            value={searchUnit}
+            onChange={(e) => handleFilterChange(setSearchUnit, e.target.value)}
+            aria-label="Search units"
+          />
+        </div>
+      </div>
+
+      {/* Results count and pagination controls */}
+      <div className="mb-3 flex items-center justify-between text-sm">
+        <div className="text-ink-soft">
+          Showing {filteredData.length === 0 ? 0 : (page - 1) * perPage + 1}–
+          {Math.min(page * perPage, filteredData.length)} of{" "}
+          {filteredData.length} faculties
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="text-ink-soft">Items per page:</label>
+          <select
+            className="field px-2 py-1 text-sm"
+            value={perPage}
+            onChange={(e) => {
+              setPerPage(Number(e.target.value));
+              setPage(1);
+            }}
+          >
+            <option value={10}>10</option>
+            <option value={20}>20</option>
+            <option value={50}>50</option>
+            <option value={100}>100</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Faculty List */}
       <ul className="space-y-3">
-        {data?.map((f) => (
+        {paginatedData.map((f) => (
           <li key={f.id} className="card p-4">
             <h2 className="font-bold">
               {f.name}{" "}
@@ -95,9 +194,38 @@ export default function OrgPage() {
         ))}
       </ul>
 
+      {filteredData.length === 0 && (
+        <div className="card p-8 text-center text-ink-soft">
+          No faculties found matching your search criteria.
+        </div>
+      )}
+
+      {/* Pagination Controls */}
+      {totalPages > 1 && (
+        <div className="mt-4 flex items-center justify-center gap-4">
+          <button
+            className="btn btn-ghost flex items-center gap-1"
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page === 1}
+          >
+            <ChevronLeft size={16} /> Previous
+          </button>
+          <span className="text-sm text-ink-soft">
+            Page {page} of {totalPages}
+          </span>
+          <button
+            className="btn btn-ghost flex items-center gap-1"
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            disabled={page === totalPages}
+          >
+            Next <ChevronRight size={16} />
+          </button>
+        </div>
+      )}
+
       {showAddDept && (
         <AddDepartmentDialog
-          faculties={data || []}
+          faculties={rawData || []}
           onClose={() => setShowAddDept(false)}
         />
       )}

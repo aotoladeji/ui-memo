@@ -1,0 +1,31 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Backend logic for THRU routing: memo sending with THRU chain, forwarding to next in chain, and tracking endpoints. Modify SendMemo action to accept thru_user_ids array and create recipients with recipient_type='thru' in order. Create ForwardToNextInChain action that validates current user is the active THRU person, increments current_thru_index, records forwarded_at timestamp, and creates recipients for next THRU person or final TO recipients when chain is complete. Add GET /memos/{id}/tracking endpoint returning full chain status (sent, pending at THRU person N, forwarded by THRU person N, delivered to TO, read by TO) with timestamps. Add POST /memos/{id}/forward-thru endpoint that calls ForwardToNextInChain.",
+  "status": "completed",
+  "steps": [
+    "Update api/app/Actions/SendMemo.php: Accept optional thru_user_ids array parameter. When provided, set memos.thru_chain to the array, current_thru_index to 0. Create MemoRecipient rows for THRU persons with recipient_type='thru' and recipient_order set to their position (0-indexed). Set delivered_at to now() only for the first THRU person (index 0); others remain null until their turn. Create MemoRecipient rows for final TO recipients but do NOT set delivered_at yet (will be set when THRU chain completes). Follow existing SendMemo pattern for transaction handling and outbox processing.",
+    "Create api/app/Actions/ForwardToNextInChain.php: Validate that the current user matches memos.thru_chain[current_thru_index]. Update that user's MemoRecipient row: set forwarded_at to now(). Increment memos.current_thru_index. If current_thru_index < count(thru_chain), create MemoRecipient for next THRU person with delivered_at set to now(). If current_thru_index == count(thru_chain) (chain complete), set memos.thru_completed_at to now() and update all TO recipients' delivered_at to now(). Return success with next_recipient info.",
+    "Create api/app/Http/Controllers/Api/V1/MemoTrackingController.php: Add show($memoId) method. Query memo with thru_chain and current_thru_index. Load all MemoRecipient rows for this memo ordered by recipient_type (thru first) and recipient_order. For each recipient, include user info (id, name, title), recipient_type (thru/to), delivered_at, read_at, forwarded_at timestamps. Return JSON with memo info, thru_chain status (pending/forwarded for each), and to_recipients status (delivered/read). Follow MemoController pattern for visibility checks (user must be a recipient or the author).",
+    "Add tracking route in api/routes/api.php: GET /memos/{memo}/tracking mapped to [MemoTrackingController::class, 'show']. Place it in the auth:sanctum middleware group, after existing memo routes.",
+    "Add forward-thru route in api/routes/api.php: POST /memos/{memo}/forward-thru mapped to [MemoTrackingController::class, 'forwardThru']. Add forwardThru method to MemoTrackingController that calls ForwardToNextInChain action.",
+    "Write api/tests/Feature/ThruRoutingTest.php: Test cases: (1) Send memo with THRU chain creates recipients in order with correct recipient_type. (2) First THRU person can forward to next. (3) Non-THRU person cannot forward. (4) Last THRU person forwarding delivers to all TO recipients. (5) Tracking endpoint returns correct status at each stage. Follow pattern from ChainVisibilityTest.php (uses RefreshDatabase, creates Faculty/Department/Unit/Users, uses Sanctum::actingAs for auth)."
+  ],
+  "acceptance_criteria": [
+    "SendMemo action accepts thru_user_ids and creates THRU recipients in order",
+    "ForwardToNextInChain validates current user is active THRU person",
+    "THRU forwarding increments chain index and updates timestamps",
+    "When THRU chain completes, all TO recipients receive delivered_at timestamp",
+    "GET /memos/{id}/tracking returns complete chain status with all timestamps",
+    "POST /memos/{id}/forward-thru allows THRU persons to forward in order",
+    "Tests verify: THRU ordering, forwarding permissions, chain completion, timestamp accuracy"
+  ],
+  "verification": [
+    "cd api && php artisan test --filter=ThruRoutingTest (all tests pass)",
+    "Manual API test: POST /memos with thru_user_ids, verify MemoRecipient rows created with recipient_type='thru' and correct order",
+    "Manual API test: POST /memos/{id}/forward-thru as first THRU person, verify forwarded_at set and next THRU person gets delivered_at",
+    "Manual API test: GET /memos/{id}/tracking returns JSON with chain status and all timestamps"
+  ],
+  "blocked_reason": null,
+  "findings": "Backend THRU chain logic successfully implemented. All tests pass with 48 assertions verifying: (1) SendMemo creates THRU recipients with recipient_type='thru' and correct ordering, delivering only to first THRU person initially; (2) ForwardToNextInChain validates current user matches thru_chain[current_thru_index]; (3) Forwarding increments index, sets forwarded_at on current THRU, and delivers to next THRU or all TO recipients when chain completes; (4) MemoTrackingController provides GET /memos/{id}/tracking with full chain status and POST /memos/{id}/forward-thru endpoint; (5) FanOutRecipients updated to skip delivered_at for TO recipients when active THRU chain exists; (6) Visibility checks ensure only recipients or author can access tracking. Test run: php artisan test --filter=ThruRoutingTest (7 passed, 48 assertions)."
+}

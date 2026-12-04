@@ -1,0 +1,16 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "title": "Missing Frontend Guard to Prevent Current User Self-Deletion UI",
+      "severity": "blocker",
+      "files": [
+        "web/src/features/admin/PeoplePage.tsx:156-171"
+      ],
+      "issue": "Frontend displays delete button for the currently logged-in user without disabling it. While backend prevents self-deletion (UserAdminController.php:100), users can click their own delete button, receive a 403 error, and see an unhelpful 'Failed to delete user' message.",
+      "consequence": "Confusing user experience where admins can attempt to delete themselves and receive a generic error rather than clear feedback that self-deletion is not allowed.",
+      "fix": "Add useQuery to fetch current user in PeoplePage component, then conditionally disable delete button with: disabled={currentUser?.id === u.id} and show helpful title: 'Cannot delete yourself'. Match the pattern already used in EditStaffModal."
+    }
+  ],
+  "reviewDoc": "c:\\xampp\\htdocs\\ui-memo\\.agents\\tasks\\delete-edit-staff\\review.md"
+}

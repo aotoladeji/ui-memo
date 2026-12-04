@@ -43,6 +43,11 @@ class FanOutRecipients implements ShouldQueue
 
         try {
             $sender = User::findOrFail($this->senderId);
+            
+            // Check if memo has an active THRU chain
+            $memo = \App\Models\Memo::findOrFail($this->memoId);
+            $hasActiveThruChain = !empty($memo->thru_chain) && is_null($memo->thru_completed_at);
+            
             $q = User::where('is_active', 1)->where('id', '!=', $sender->id);
 
             match ($this->type) {
@@ -52,14 +57,15 @@ class FanOutRecipients implements ShouldQueue
                 'peer' => $q->whereIn('id', $this->recipientIds),
             };
 
-            $q->select('id')->chunkById(1000, function ($users) {
+            $q->select('id')->chunkById(1000, function ($users) use ($hasActiveThruChain) {
                 $now = now();
                 MemoRecipient::insertOrIgnore($users->map(fn ($u) => [
                     'memo_id' => $this->memoId,
                     'route_id' => $this->routeId,
                     'user_id' => $u->id,
                     'recipient_type' => 'to',
-                    'delivered_at' => $now,
+                    // Don't deliver to TO recipients yet if THRU chain is active
+                    'delivered_at' => $hasActiveThruChain ? null : $now,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ])->all());

@@ -2,7 +2,7 @@
 
 namespace App\Actions;
 
-use App\Models\{AuditLog, Memo, MemoRoute, MemoSendOutbox, User};
+use App\Models\{AuditLog, Memo, MemoRecipient, MemoRoute, MemoSendOutbox, User};
 use App\Services\{RoutingGuard, SendOutboxProcessor};
 use Illuminate\Support\Facades\DB;
 
@@ -13,11 +13,12 @@ class SendMemo
         private SendOutboxProcessor $outbox,
     ) {}
 
-    public function handle(User $u, Memo $memo, array $recipientIds = []): Memo
+    public function handle(User $u, Memo $memo, array $recipientIds = [], array $thruUserIds = []): Memo
     {
         $recipientIds = array_values(array_unique(array_map('intval', $recipientIds)));
+        $thruUserIds = array_values(array_unique(array_map('intval', $thruUserIds)));
 
-        $outboxRow = DB::transaction(function () use ($memo, $u, $recipientIds) {
+        $outboxRow = DB::transaction(function () use ($memo, $u, $recipientIds, $thruUserIds) {
             $locked = Memo::whereKey($memo->id)->lockForUpdate()->firstOrFail();
 
             abort_unless($locked->created_by === $u->id, 403, 'Only the author can send a draft.');
@@ -31,15 +32,42 @@ class SendMemo
 
             $route = MemoRoute::where(['memo_id' => $locked->id, 'kind' => 'origin'])->firstOrFail();
 
+            // If THRU chain is provided, set it on the memo
+            if (!empty($thruUserIds)) {
+                $locked->update([
+                    'thru_chain' => $thruUserIds,
+                    'current_thru_index' => 0,
+                ]);
+            }
+
             $updated = Memo::where('id', $locked->id)
                 ->where('created_by', $u->id)
                 ->where('status', 'draft')
                 ->update(['status' => 'sent', 'sent_at' => now()]);
             abort_if($updated !== 1, 409, 'This memo has already been sent.');
 
+            // Create THRU recipients if chain exists
+            if (!empty($thruUserIds)) {
+                $now = now();
+                foreach ($thruUserIds as $index => $userId) {
+                    MemoRecipient::create([
+                        'memo_id' => $locked->id,
+                        'route_id' => $route->id,
+                        'user_id' => $userId,
+                        'recipient_type' => 'thru',
+                        'recipient_order' => $index,
+                        // Only the first THRU person receives it immediately
+                        'delivered_at' => $index === 0 ? $now : null,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                }
+            }
+
             AuditLog::record($locked, $u, 'memo.sent', [
                 'type' => $locked->routing_type,
                 'count' => count($recipientIds),
+                'thru_count' => count($thruUserIds),
             ]);
 
             return MemoSendOutbox::create([

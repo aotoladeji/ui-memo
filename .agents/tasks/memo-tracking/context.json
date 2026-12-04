@@ -1,0 +1,31 @@
+{
+  "project_type": "Laravel 11 backend API + React 18/TypeScript/Vite frontend",
+  "language": "PHP (backend), TypeScript/React (frontend)",
+  "build_system": "Composer for PHP, npm for frontend. XAMPP environment with MySQL.",
+  "test_framework": "PHPUnit for backend (api/tests/Feature, api/tests/Unit), Vitest for frontend",
+  "build_command": "cd api && composer install; cd ../web && npm install",
+  "test_command": "cd api && php artisan test; cd ../web && npm run test",
+  "verification_instructions": "Run PHPUnit tests: cd api && vendor/bin/phpunit or php artisan test. Run frontend tests: cd web && npm run test. Manual testing: create memo with THRU chain, verify forwarding flow, check tracking dashboard shows all states.",
+  "snapshot_or_generated_files": null,
+  "environment_constraints": "XAMPP on Windows. Database: MySQL via php artisan migrate. Frontend dev server typically on port 5173, API on port 8000. Never restart dev servers.",
+  "contribution_requirements": "Database changes via Laravel migrations. API follows RESTful conventions. Frontend uses TanStack Query for API state, Zustand for local state. Follow existing patterns for route creation and visibility filtering.",
+  "key_patterns": "MemoRoute and MemoRecipient track forwarding chains. ChainVisibility service filters content by route path. SendMemo action handles initial send. ForwardMemo action creates forward routes. Use MemoRecipient.read_at for read receipts (already set in MemoController::show line 90). MemoRecipient.delivered_at exists for delivery tracking. Frontend uses api.get/post with TanStack Query, error handling via errorText utility.",
+  "relevant_files": [
+    "api/database/migrations/2026_01_01_000000_create_memo_system_tables.php",
+    "api/app/Models/Memo.php",
+    "api/app/Models/MemoRoute.php",
+    "api/app/Models/MemoRecipient.php",
+    "api/app/Http/Controllers/Api/V1/MemoController.php",
+    "api/app/Actions/SendMemo.php",
+    "api/app/Http/Controllers/Api/V1/ForwardController.php",
+    "api/app/Actions/ForwardMemo.php",
+    "api/routes/api.php",
+    "web/src/features/memo-compose/ComposePage.tsx",
+    "web/src/features/memo-viewer/MemoPage.tsx",
+    "web/src/features/inbox/MemoListPage.tsx",
+    "web/src/features/memo-viewer/components/ForwardModal/ForwardModal.tsx",
+    "web/src/shared/types.ts",
+    "api/tests/Feature/ChainVisibilityTest.php"
+  ],
+  "directory_structure": "api/ (Laravel backend: app/Actions, app/Http/Controllers/Api/V1, app/Models, app/Services, database/migrations, routes/api.php, tests/Feature). web/ (React frontend: src/features/{memo-compose,memo-viewer,inbox}, src/shared/{api,types,UserPicker}, src/app). Template memo system stores structured data in memo_documents.template_data with thru/cc arrays."
+}
