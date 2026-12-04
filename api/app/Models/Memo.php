@@ -10,7 +10,11 @@ class Memo extends Model
 {
     use SoftDeletes;
     protected $guarded = ['id'];
-    protected $casts = ['sent_at' => 'datetime'];
+    protected $casts = [
+        'sent_at' => 'datetime',
+        'thru_chain' => 'array',
+        'thru_completed_at' => 'datetime'
+    ];
 
     public function author() { return $this->belongsTo(User::class, 'created_by'); }
     public function document() { return $this->hasOne(MemoDocument::class)->latestOfMany(); }
