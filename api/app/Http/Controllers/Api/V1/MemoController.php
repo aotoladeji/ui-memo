@@ -239,8 +239,13 @@ class MemoController extends Controller
 
     public function send(Request $r, Memo $memo, SendMemo $send)
     {
-        $d = $r->validate(['recipient_ids' => 'array', 'recipient_ids.*' => 'integer|exists:users,id']);
-        $send->handle($r->user(), $memo, $d['recipient_ids'] ?? []);
+        $d = $r->validate([
+            'recipient_ids' => 'array',
+            'recipient_ids.*' => 'integer|exists:users,id',
+            'thru_user_ids' => 'array',
+            'thru_user_ids.*' => 'integer|exists:users,id'
+        ]);
+        $send->handle($r->user(), $memo, $d['recipient_ids'] ?? [], $d['thru_user_ids'] ?? []);
         return ['status' => 'sent'];
     }
 
@@ -269,7 +274,7 @@ class MemoController extends Controller
             ->keyBy('id');
 
         return [
-            'memo' => $memo->only('id', 'ref_no', 'subject', 'priority', 'status', 'routing_type', 'created_by'),
+            'memo' => $memo->only('id', 'ref_no', 'subject', 'priority', 'status', 'routing_type', 'created_by', 'thru_chain', 'current_thru_index', 'thru_completed_at'),
             'route' => ['id' => $v['route']->id, 'kind' => $v['route']->kind, 'depth' => $v['route']->depth],
             'document' => [
                 'url' => $isTemplate ? null : "/api/v1/memos/{$memo->id}/file",
