@@ -12,7 +12,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('departments', function (Blueprint $table) {
-            $table->json('template_config')->nullable()->after('category');
+            $table->json('template_config')->nullable()->after('dept_category');
         });
     }
 
