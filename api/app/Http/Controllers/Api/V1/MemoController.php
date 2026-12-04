@@ -48,10 +48,22 @@ class MemoController extends Controller
                 ->pluck('memo_id')
                 ->flip();
 
-        $data = $memos->map(function ($m) use ($user, $unreadMemoIds) {
+        // Get THRU chain status for current user
+        $thruPendingMemoIds = $memoIds->isEmpty()
+            ? collect()
+            : MemoRecipient::whereIn('memo_id', $memoIds)
+                ->where('user_id', $user->id)
+                ->where('recipient_type', 'thru')
+                ->whereNotNull('delivered_at')
+                ->whereNull('forwarded_at')
+                ->pluck('memo_id')
+                ->flip();
+
+        $data = $memos->map(function ($m) use ($user, $unreadMemoIds, $thruPendingMemoIds) {
             $author = $m->author;
             $dept = $author?->unit?->department?->name ?? $author?->unit?->name ?? '';
             $unread = $m->created_by !== $user->id && isset($unreadMemoIds[$m->id]);
+            $awaitingThruForward = isset($thruPendingMemoIds[$m->id]);
 
             return [
                 'id' => $m->id,
@@ -61,6 +73,7 @@ class MemoController extends Controller
                 'status' => $m->status,
                 'sent_at' => $m->sent_at,
                 'unread' => $unread,
+                'awaiting_thru_forward' => $awaitingThruForward,
                 'author' => [
                     'id' => $author?->id,
                     'name' => $author?->name ?? '',

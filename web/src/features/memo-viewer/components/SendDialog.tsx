@@ -11,16 +11,55 @@ const COPY = {
 } as const;
 
 export function SendDialog({ open, onClose, memoId, routing, onSent }: { open: boolean; onClose: () => void; memoId: number; routing: keyof typeof COPY; onSent: () => void }) {
-  const [to, setTo] = useState<UserLite[]>([]); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [to, setTo] = useState<UserLite[]>([]);
+  const [thru, setThru] = useState<UserLite[]>([]);
+  const [err, setErr] = useState(''); 
+  const [busy, setBusy] = useState(false);
+  
   const send = async () => {
     setBusy(true); setErr('');
-    try { await api.post(`/memos/${memoId}/send`, { recipient_ids: to.map((u) => u.id) }); onSent(); onClose(); }
-    catch (e) { setErr(errorText(e)); } finally { setBusy(false); }
+    try { 
+      await api.post(`/memos/${memoId}/send`, { 
+        recipient_ids: to.map((u) => u.id),
+        thru_user_ids: thru.map((u) => u.id)
+      }); 
+      onSent(); 
+      onClose(); 
+    }
+    catch (e) { setErr(errorText(e)); } 
+    finally { setBusy(false); }
   };
+  
   return (
     <Dialog open={open} onClose={onClose} title="Send memo">
       <p className="mb-3 text-sm text-ink-soft">{COPY[routing]}</p>
-      {routing !== 'global' && <UserPicker value={to} onChange={setTo} />}
+      
+      {routing !== 'global' && (
+        <>
+          <div className="mb-4">
+            <label className="mb-1 block text-sm font-bold">THRU (approval chain, optional)</label>
+            <UserPicker value={thru} onChange={setThru} placeholder="Select approvers in order..." />
+            {thru.length > 0 && (
+              <div className="mt-2 space-y-1">
+                {thru.map((u, idx) => (
+                  <div key={u.id} className="flex items-center gap-2 rounded border border-surface-line bg-surface px-2 py-1 text-sm">
+                    <span className="font-mono text-xs text-ink-soft">#{idx + 1}</span>
+                    <span className="flex-1">{u.name}</span>
+                    <button type="button" onClick={() => setThru(thru.filter((_, i) => i !== idx))} className="text-ink-soft hover:text-ink">×</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="mt-1 text-xs text-ink-soft">Approvers must forward in this order before recipients receive the memo.</p>
+          </div>
+          
+          <div>
+            <label className="mb-1 block text-sm font-bold">TO (final recipients)</label>
+            <UserPicker value={to} onChange={setTo} />
+          </div>
+        </>
+      )}
+      
       {err && <p role="alert" className="mt-3 text-sm text-red-700">{err}</p>}
       <div className="mt-5 flex justify-end gap-2">
         <button className="btn btn-ghost" onClick={onClose}>Cancel</button>

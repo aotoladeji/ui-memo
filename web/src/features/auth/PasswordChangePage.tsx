@@ -70,88 +70,128 @@ export default function PasswordChangePage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-brand-50 to-surface flex items-center justify-center p-4">
+    <main className="grid min-h-full place-items-center p-4">
       <div className="w-full max-w-md">
-        <div className="card">
-          <div className="mb-6 text-center">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-brand-100 text-brand-700 mb-4">
-              <Lock size={32} />
+        <form onSubmit={handleSubmit} className="card space-y-5 p-6">
+          <div className="flex flex-col items-center">
+            <div className="mb-4 inline-flex items-center justify-center w-20 h-20 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-lg">
+              <Lock size={36} strokeWidth={2} />
             </div>
-            <h1 className="text-2xl font-bold mb-2">Change Your Password</h1>
-            <p className="text-ink-soft">
-              You must change your password before continuing. Please choose a strong password.
+            <h1 className="text-2xl font-bold text-center text-ink">Change Your Password</h1>
+            <p className="text-sm text-ink-soft text-center mt-2">
+              For security, you must change your password before continuing.
             </p>
           </div>
 
           {error && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded text-red-900 text-sm">
-              {error}
+            <div className="rounded-lg bg-red-50 border-2 border-red-200 p-4 text-red-900">
+              <p className="font-semibold flex items-center gap-2">
+                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd"/>
+                </svg>
+                {error}
+              </p>
             </div>
           )}
 
           {validationErrors.length > 0 && (
-            <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded text-yellow-900 text-sm">
-              <p className="font-semibold mb-1">Password requirements:</p>
-              <ul className="list-disc list-inside space-y-1">
+            <div className="rounded-lg bg-amber-50 border-2 border-amber-200 p-4 text-amber-900">
+              <p className="font-semibold mb-2">Password Requirements:</p>
+              <ul className="space-y-1.5 text-sm">
                 {validationErrors.map((err, idx) => (
-                  <li key={idx}>{err}</li>
+                  <li key={idx} className="flex items-start gap-2">
+                    <svg className="w-4 h-4 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                      <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd"/>
+                    </svg>
+                    {err}
+                  </li>
                 ))}
               </ul>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-4">
             <div>
-              <label className="block text-sm font-semibold mb-1">Current Password</label>
+              <label className="block text-sm font-bold text-ink mb-1.5">
+                Current Password <span className="text-red-600">*</span>
+              </label>
               <input
                 type="password"
                 required
                 value={formData.current_password}
                 onChange={(e) => setFormData({ ...formData, current_password: e.target.value })}
-                className="field w-full"
+                className="field w-full px-3 py-2.5 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors"
                 autoComplete="current-password"
+                placeholder="Enter current password"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-semibold mb-1">New Password</label>
+              <label className="block text-sm font-bold text-ink mb-1.5">
+                New Password <span className="text-red-600">*</span>
+              </label>
               <input
                 type="password"
                 required
                 minLength={10}
                 value={formData.new_password}
                 onChange={(e) => setFormData({ ...formData, new_password: e.target.value })}
-                className="field w-full"
+                className="field w-full px-3 py-2.5 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors"
                 autoComplete="new-password"
+                placeholder="At least 10 characters"
               />
-              <p className="text-xs text-ink-soft mt-1">
-                Minimum 10 characters with uppercase, lowercase, number, and special character
+              <p className="text-xs text-ink-soft mt-1.5">
+                Must include uppercase, lowercase, number, and special character
               </p>
             </div>
 
             <div>
-              <label className="block text-sm font-semibold mb-1">Confirm New Password</label>
+              <label className="block text-sm font-bold text-ink mb-1.5">
+                Confirm New Password <span className="text-red-600">*</span>
+              </label>
               <input
                 type="password"
                 required
                 minLength={10}
                 value={formData.new_password_confirmation}
                 onChange={(e) => setFormData({ ...formData, new_password_confirmation: e.target.value })}
-                className="field w-full"
+                className="field w-full px-3 py-2.5 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors"
                 autoComplete="new-password"
+                placeholder="Re-enter new password"
               />
             </div>
+          </div>
 
+          <div className="pt-2">
             <button
               type="submit"
-              className="btn-primary w-full"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-r from-brand-600 to-brand-700 text-white font-semibold rounded-lg shadow-md hover:shadow-lg hover:from-brand-700 hover:to-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
               disabled={mutation.isPending}
             >
-              {mutation.isPending ? 'Changing Password...' : 'Change Password'}
+              {mutation.isPending ? (
+                <>
+                  <svg className="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                  Changing Password...
+                </>
+              ) : (
+                <>
+                  <Lock size={20} />
+                  Change Password
+                </>
+              )}
             </button>
-          </form>
-        </div>
+          </div>
+
+          <div className="pt-2 text-center">
+            <p className="text-xs text-ink-soft">
+              🔒 Your password is encrypted and secure
+            </p>
+          </div>
+        </form>
       </div>
-    </div>
+    </main>
   );
 }

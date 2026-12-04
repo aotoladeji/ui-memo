@@ -18,10 +18,12 @@ class Department extends Model
         'dept_category',
         'has_logo',
         'logo_path',
+        'template_config',
     ];
 
     protected $casts = [
         'has_logo' => 'boolean',
+        'template_config' => 'array',
     ];
 
     public function faculty() { return $this->belongsTo(Faculty::class); }

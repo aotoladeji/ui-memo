@@ -30,7 +30,15 @@ export interface Ann {
 export interface AuthorInfo { id: number; name: string; title?: string | null; is_executive: boolean }
 export interface PageDim { w: number; h: number }
 export interface MemoView {
-  memo: { id: number; ref_no: string; subject: string; priority: string; status: 'draft' | 'sent' | 'closed'; routing_type: 'internal_unit' | 'peer' | 'global'; created_by: number };
+  memo: { 
+    id: number; ref_no: string; subject: string; priority: string; 
+    status: 'draft' | 'sent' | 'closed'; 
+    routing_type: 'internal_unit' | 'peer' | 'global'; 
+    created_by: number;
+    thru_chain?: number[] | null;
+    current_thru_index?: number;
+    thru_completed_at?: string | null;
+  };
   route: { id: number; kind: 'origin' | 'forward'; depth: number };
   document: { url: string | null; mime: string; page_count: number; page_dims: PageDim[] | null; kind?: 'template' | 'file'; template?: any };
   annotations: { id: number; page_number: number; tool: string; geometry: unknown; style: unknown; classification: Classification; author_id: number }[];
@@ -41,4 +49,28 @@ export interface ForwardPayload {
   recipient_ids: number[]; message?: string; include_annotations: boolean;
   note_mode: 'all' | 'none'; hidden_classifications: Array<'executive' | 'confidential'>;
   rules: { target_type: 'sticky_note' | 'annotation' | 'minute'; target_id: number; effect: 'include' | 'exclude' }[];
+}
+
+export interface MemoRecipientTracking {
+  user: { id: number; name: string; title?: string | null; staff_no?: string };
+  recipient_order?: number;
+  delivered_at: string | null;
+  read_at: string | null;
+  forwarded_at?: string | null;
+  is_current?: boolean;
+  status: 'awaiting' | 'pending' | 'forwarded' | 'delivered' | 'read';
+}
+
+export interface TrackingStatus {
+  memo: {
+    id: number;
+    ref_no: string;
+    subject: string;
+    sent_at: string | null;
+    has_thru_chain: boolean;
+    current_thru_index: number;
+    thru_completed_at: string | null;
+  };
+  thru_chain: MemoRecipientTracking[];
+  to_recipients: MemoRecipientTracking[];
 }

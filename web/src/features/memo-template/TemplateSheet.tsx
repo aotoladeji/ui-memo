@@ -10,6 +10,49 @@ import { useDepartmentLogo } from "@/shared/useDepartmentLogo";
 const SERIF = "'Times New Roman', Times, serif";
 const SANS = "Calibri, 'Segoe UI', Arial, sans-serif";
 
+const DEFAULT_CONFIG = {
+  university_name: 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA',
+  header_labels: {
+    from: 'FROM',
+    to: 'TO',
+    thru: 'THRU',
+    date: 'DATE',
+    ref: 'REF',
+    subject: 'SUBJECT',
+  },
+  fonts: {
+    department_name: {
+      family: 'Times New Roman',
+      size: 16,
+      weight: 'bold' as const,
+      color: '#000000',
+    },
+    university_name: {
+      family: 'Times New Roman',
+      size: 11,
+      weight: 'bold' as const,
+      color: '#000000',
+    },
+    header_labels: {
+      family: 'Times New Roman',
+      size: 12,
+      weight: 'bold' as const,
+      color: '#000000',
+    },
+    body: {
+      family: 'Times New Roman',
+      size: 12,
+      weight: 'normal' as const,
+      color: '#000000',
+    },
+  },
+  logo_config: {
+    position: 'top-left' as const,
+    size: 50,
+  },
+  custom_lines: [],
+};
+
 /**
  * One A4 page of the University of Ibadan memo template, drawn at 595x842 and scaled to `width`.
  * Fixed: university name, university logo, INTERNAL MEMORANDUM, FROM/TO/DATE layout, divider lines.
@@ -32,6 +75,10 @@ export function TemplateSheet({
     last = page === pages.length;
   const deptLogo = useDepartmentLogo(t.department_id, first);
   const k = width / A4.w;
+
+  const config = t.template_config || DEFAULT_CONFIG;
+  const showLogo = config.logo_config.position !== 'none';
+  const logoSize = config.logo_config.size;
 
   return (
     <div
@@ -66,32 +113,32 @@ export function TemplateSheet({
                 display: "flex",
                 alignItems: "center",
                 gap: 12,
-                justifyContent: deptLogo ? "space-between" : "center",
+                justifyContent: showLogo && deptLogo ? "space-between" : "center",
               }}
             >
-              {deptLogo && (
+              {showLogo && deptLogo && config.logo_config.position === 'top-left' && (
                 <img
                   src={UNIVERSITY.logo}
                   alt="University of Ibadan crest"
-                  width={50}
-                  height={60}
+                  width={logoSize}
+                  height={logoSize * 1.2}
                   style={{ objectFit: "contain", flexShrink: 0 }}
                 />
               )}
               <div
                 style={{
-                  flex: deptLogo ? 1 : "none",
+                  flex: showLogo && deptLogo ? 1 : "none",
                   textAlign: "center",
                   lineHeight: 1.25,
                 }}
               >
-                {!deptLogo && (
+                {(!showLogo || !deptLogo || config.logo_config.position === 'top-center') && showLogo && (
                   <div style={{ marginBottom: 8 }}>
                     <img
                       src={UNIVERSITY.logo}
                       alt="University of Ibadan crest"
-                      width={50}
-                      height={60}
+                      width={logoSize}
+                      height={logoSize * 1.2}
                       style={{
                         objectFit: "contain",
                         margin: "0 auto",
@@ -102,17 +149,25 @@ export function TemplateSheet({
                 )}
                 <div
                   style={{
-                    fontSize: 16,
-                    fontWeight: 700,
+                    fontSize: config.fonts.department_name.size,
+                    fontWeight: config.fonts.department_name.weight === 'bold' ? 700 : 400,
+                    fontFamily: config.fonts.department_name.family,
+                    color: config.fonts.department_name.color,
                     textTransform: "uppercase",
                   }}
                 >
                   {t.department_name}
                 </div>
                 <div
-                  style={{ fontSize: 11, fontWeight: 700, fontStyle: "italic" }}
+                  style={{ 
+                    fontSize: config.fonts.university_name.size,
+                    fontWeight: config.fonts.university_name.weight === 'bold' ? 700 : 400,
+                    fontFamily: config.fonts.university_name.family,
+                    color: config.fonts.university_name.color,
+                    fontStyle: "italic"
+                  }}
                 >
-                  {UNIVERSITY.name}
+                  {config.university_name}
                 </div>
                 {t.office_line && (
                   <div
@@ -125,13 +180,30 @@ export function TemplateSheet({
                     {t.office_line}
                   </div>
                 )}
+                {config.custom_lines
+                  .filter((line) => line.position === 'before_heading')
+                  .map((line, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        fontSize: line.font_size,
+                        fontWeight: line.font_weight === 'bold' ? 700 : 400,
+                        fontFamily: line.font_family,
+                        color: line.font_color,
+                        fontStyle: "italic",
+                        marginTop: 4,
+                      }}
+                    >
+                      {line.text}
+                    </div>
+                  ))}
               </div>
-              {deptLogo && (
+              {showLogo && deptLogo && config.logo_config.position === 'top-right' && (
                 <img
                   src={deptLogo}
                   alt={`${t.department_name} logo`}
-                  width={50}
-                  height={60}
+                  width={logoSize}
+                  height={logoSize * 1.2}
                   style={{ objectFit: "contain", flexShrink: 0 }}
                 />
               )}
@@ -149,12 +221,32 @@ export function TemplateSheet({
               {UNIVERSITY.heading}
             </div>
 
+            {config.custom_lines
+              .filter((line) => line.position === 'after_heading')
+              .map((line, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    fontSize: line.font_size,
+                    fontWeight: line.font_weight === 'bold' ? 700 : 400,
+                    fontFamily: line.font_family,
+                    color: line.font_color,
+                    textAlign: "center",
+                    marginBottom: 8,
+                  }}
+                >
+                  {line.text}
+                </div>
+              ))}
+
             <div
               style={{
                 display: "grid",
                 gridTemplateColumns: "1fr 1fr",
                 borderBottom: "3px double #000",
-                fontSize: 12,
+                fontSize: config.fonts.header_labels.size,
+                fontFamily: config.fonts.header_labels.family,
+                color: config.fonts.header_labels.color,
                 minHeight: 88,
               }}
             >
@@ -165,34 +257,34 @@ export function TemplateSheet({
                 }}
               >
                 <p style={{ margin: 0 }}>
-                  <b>FROM</b>: {t.from_name}
+                  <b>{config.header_labels.from}</b>: {t.from_name}
                   {t.from_staff_no ? ` (${t.from_staff_no})` : ""}
                 </p>
                 {t.reference_number && (
                   <div
                     style={{
-                      color: "#000",
+                      color: config.fonts.header_labels.color,
                       marginBottom: 8,
                       textAlign: "left",
                     }}
                   >
-                    <b>REF</b>: {t.reference_number}
+                    <b>{config.header_labels.ref}</b>: {t.reference_number}
                   </div>
                 )}
               </div>
               <div style={{ padding: "6px 4px 10px 12px" }}>
                 <p style={{ margin: 0 }}>
-                  <b>TO</b>: {t.to}
+                  <b>{config.header_labels.to}</b>: {t.to}
                 </p>
                 {t.thru &&
                   t.thru.length > 0 &&
                   t.thru.map((thruItem, idx) => (
                     <p key={idx} style={{ margin: "12px 0 0" }}>
-                      <b>THRU</b>: {thruItem}
+                      <b>{config.header_labels.thru}</b>: {thruItem}
                     </p>
                   ))}
                 <p style={{ margin: "12px 0 0" }}>
-                  <b>DATE</b>: {formatDate(t.date)}
+                  <b>{config.header_labels.date}</b>: {formatDate(t.date)}
                 </p>
               </div>
             </div>
@@ -224,7 +316,14 @@ export function TemplateSheet({
           </p>
         )}
 
-        <div style={{ fontSize: 12, lineHeight: "19px", textAlign: "left" }}>
+        <div style={{ 
+          fontSize: config.fonts.body.size,
+          fontFamily: config.fonts.body.family,
+          fontWeight: config.fonts.body.weight === 'bold' ? 700 : 400,
+          color: config.fonts.body.color,
+          lineHeight: "19px",
+          textAlign: "left"
+        }}>
           {pages[page - 1]?.map((paragraph, i) => {
             // Check if this is a table marker
             const tableMatch = paragraph.match(/^\[TABLE:(.*)\]$/);
@@ -330,6 +429,23 @@ export function TemplateSheet({
                     </p>
                   );
                 })}
+              </div>
+            )}
+            {showLogo && deptLogo && (config.logo_config.position === 'bottom-left' || config.logo_config.position === 'bottom-right') && (
+              <div
+                style={{
+                  position: "absolute",
+                  bottom: 56,
+                  [config.logo_config.position === 'bottom-left' ? 'left' : 'right']: 56,
+                }}
+              >
+                <img
+                  src={deptLogo}
+                  alt={`${t.department_name} logo`}
+                  width={logoSize}
+                  height={logoSize * 1.2}
+                  style={{ objectFit: "contain" }}
+                />
               </div>
             )}
           </>

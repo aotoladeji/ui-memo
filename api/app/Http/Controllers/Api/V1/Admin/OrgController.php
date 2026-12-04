@@ -157,6 +157,113 @@ class OrgController extends Controller
         return response()->noContent();
     }
 
+    // Template Configuration
+    public function getTemplate(Request $r, Department $department)
+    {
+        abort_unless($this->scope->canDepartment($r->user(), $department->id), 403);
+        return response()->json([
+            'template_config' => $department->template_config ?? $this->defaultTemplateConfig(),
+        ]);
+    }
+
+    public function updateTemplate(Request $r, Department $department)
+    {
+        abort_unless($this->scope->canDepartment($r->user(), $department->id), 403);
+        
+        $validated = $r->validate([
+            'university_name' => 'required|string|max:255',
+            'header_labels' => 'required|array',
+            'header_labels.from' => 'required|string|max:50',
+            'header_labels.to' => 'required|string|max:50',
+            'header_labels.thru' => 'required|string|max:50',
+            'header_labels.date' => 'required|string|max:50',
+            'header_labels.ref' => 'required|string|max:50',
+            'header_labels.subject' => 'required|string|max:50',
+            'fonts' => 'required|array',
+            'fonts.department_name' => 'required|array',
+            'fonts.department_name.family' => 'required|string|max:100',
+            'fonts.department_name.size' => 'required|integer|min:8|max:32',
+            'fonts.department_name.weight' => 'required|in:normal,bold',
+            'fonts.department_name.color' => 'required|string|regex:/^#[0-9A-Fa-f]{6}$/',
+            'fonts.university_name' => 'required|array',
+            'fonts.university_name.family' => 'required|string|max:100',
+            'fonts.university_name.size' => 'required|integer|min:8|max:24',
+            'fonts.university_name.weight' => 'required|in:normal,bold',
+            'fonts.university_name.color' => 'required|string|regex:/^#[0-9A-Fa-f]{6}$/',
+            'fonts.header_labels' => 'required|array',
+            'fonts.header_labels.family' => 'required|string|max:100',
+            'fonts.header_labels.size' => 'required|integer|min:8|max:20',
+            'fonts.header_labels.weight' => 'required|in:normal,bold',
+            'fonts.header_labels.color' => 'required|string|regex:/^#[0-9A-Fa-f]{6}$/',
+            'fonts.body' => 'required|array',
+            'fonts.body.family' => 'required|string|max:100',
+            'fonts.body.size' => 'required|integer|min:8|max:20',
+            'fonts.body.weight' => 'required|in:normal,bold',
+            'fonts.body.color' => 'required|string|regex:/^#[0-9A-Fa-f]{6}$/',
+            'logo_config' => 'required|array',
+            'logo_config.position' => 'required|in:top-left,top-center,top-right,bottom-left,bottom-right,none',
+            'logo_config.size' => 'required|integer|min:30|max:100',
+            'custom_lines' => 'nullable|array',
+            'custom_lines.*.text' => 'required|string|max:255',
+            'custom_lines.*.position' => 'required|in:before_heading,after_heading',
+            'custom_lines.*.font_family' => 'required|string|max:100',
+            'custom_lines.*.font_size' => 'required|integer|min:8|max:24',
+            'custom_lines.*.font_weight' => 'required|in:normal,bold',
+            'custom_lines.*.font_color' => 'required|string|regex:/^#[0-9A-Fa-f]{6}$/',
+        ]);
+
+        $department->update(['template_config' => $validated]);
+        return response()->json([
+            'template_config' => $department->fresh()->template_config,
+        ]);
+    }
+
+    private function defaultTemplateConfig(): array
+    {
+        return [
+            'university_name' => 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA',
+            'header_labels' => [
+                'from' => 'FROM',
+                'to' => 'TO',
+                'thru' => 'THRU',
+                'date' => 'DATE',
+                'ref' => 'REF',
+                'subject' => 'SUBJECT',
+            ],
+            'fonts' => [
+                'department_name' => [
+                    'family' => 'Times New Roman',
+                    'size' => 16,
+                    'weight' => 'bold',
+                    'color' => '#000000',
+                ],
+                'university_name' => [
+                    'family' => 'Times New Roman',
+                    'size' => 11,
+                    'weight' => 'bold',
+                    'color' => '#000000',
+                ],
+                'header_labels' => [
+                    'family' => 'Times New Roman',
+                    'size' => 12,
+                    'weight' => 'bold',
+                    'color' => '#000000',
+                ],
+                'body' => [
+                    'family' => 'Times New Roman',
+                    'size' => 12,
+                    'weight' => 'normal',
+                    'color' => '#000000',
+                ],
+            ],
+            'logo_config' => [
+                'position' => 'top-left',
+                'size' => 50,
+            ],
+            'custom_lines' => [],
+        ];
+    }
+
     // Units
     public function storeUnit(Request $r)
     {

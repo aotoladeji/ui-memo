@@ -1,9 +1,10 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Building2, Upload, X, ChevronLeft, ChevronRight } from "lucide-react";
+import { Building2, Upload, X, ChevronLeft, ChevronRight, Settings } from "lucide-react";
 import { api, errorText } from "@/shared/api";
 import { useDocumentTitle } from "@/shared/useDocumentTitle";
 import { useAuth } from "@/features/auth/authStore";
+import { Link } from "react-router-dom";
 
 interface Unit {
   id: number;
@@ -184,7 +185,15 @@ export default function OrgPage() {
                       </ul>
                     </div>
                     {isSuperAdmin && (
-                      <UploadLogoButton deptId={d.id} hasLogo={d.has_logo} />
+                      <div className="flex flex-col gap-2">
+                        <Link
+                          to={`/admin/template/${d.id}`}
+                          className="btn btn-ghost flex items-center gap-1 text-xs whitespace-nowrap"
+                        >
+                          <Settings size={14} /> Template
+                        </Link>
+                        <UploadLogoButton deptId={d.id} hasLogo={d.has_logo} />
+                      </div>
                     )}
                   </div>
                 </li>

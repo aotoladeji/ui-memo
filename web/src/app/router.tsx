@@ -13,6 +13,7 @@ const ComposePage = lazy(() => import('@/features/memo-compose/ComposePage'));
 const MemoPage = lazy(() => import('@/features/memo-viewer/MemoPage'));
 const OrgPage = lazy(() => import('@/features/admin/OrgPage'));
 const PeoplePage = lazy(() => import('@/features/admin/PeoplePage'));
+const TemplateEditorPage = lazy(() => import('@/features/admin/TemplateEditorPage'));
 const PermissionManager = lazy(() => import('@/features/permissions/PermissionManager'));
 
 /**
@@ -47,6 +48,7 @@ export const routes: RouteObject[] = [
                 { index: true, element: <Navigate to="org" replace /> },
                 { path: 'org', element: <OrgPage /> },
                 { path: 'people', element: <PeoplePage /> },
+                { path: 'template/:departmentId', element: <TemplateEditorPage /> },
                 { path: 'permissions', element: <RequireRole roles={['super_admin']} />, children: [{ index: true, element: <PermissionManager /> }] },
               ],
             },

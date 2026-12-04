@@ -56,6 +56,8 @@ Route::prefix('v1')->group(function () {
                 Route::patch('departments/{department}', [OrgController::class, 'updateDepartment']);
                 Route::delete('departments/{department}', [OrgController::class, 'destroyDepartment']);
                 Route::post('departments/{department}/logo', [OrgController::class, 'uploadLogo']);
+                Route::get('departments/{department}/template', [OrgController::class, 'getTemplate']);
+                Route::put('departments/{department}/template', [OrgController::class, 'updateTemplate']);
                 Route::post('units', [OrgController::class, 'storeUnit']);
                 Route::patch('units/{unit}', [OrgController::class, 'updateUnit']);
                 Route::delete('units/{unit}', [OrgController::class, 'destroyUnit']);

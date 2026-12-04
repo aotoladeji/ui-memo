@@ -21,6 +21,7 @@ export default function ComposePage() {
   const [routing, setRouting] = useState<'internal_unit' | 'peer' | 'global'>('peer'); 
   const [priority, setPriority] = useState('normal');
   const [recipients, setRecipients] = useState<UserLite[]>([]);
+  const [thruUsers, setThruUsers] = useState<UserLite[]>([]);
   const [f, setF] = useState<TemplateFields>({ 
     subject: '', 
     to: '', 
@@ -39,6 +40,16 @@ export default function ComposePage() {
   const [file, setFile] = useState<File | null>(null);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const canGlobal = me.role === 'super_admin' || me.can_send_global_broadcast;
+  const [templateConfig, setTemplateConfig] = useState<any>(null);
+
+  // Fetch template config if user has a department
+  useMemo(() => {
+    if (me.department_id) {
+      api.get(`/admin/departments/${me.department_id}/template`)
+        .then(res => setTemplateConfig(res.data.template_config))
+        .catch(() => setTemplateConfig(null));
+    }
+  }, [me.department_id]);
 
   const preview: MemoTemplate = useMemo(() => ({
     v: 1, 
@@ -55,7 +66,8 @@ export default function ComposePage() {
     body: f.body,
     signature: { name: f.signature_name, title: f.signature_title, unit: f.signature_unit },
     reference_number: referenceNumber || undefined,
-  }), [f, me, referenceNumber]);
+    template_config: templateConfig,
+  }), [f, me, referenceNumber, templateConfig]);
   const pages = paginate(f.body).length;
 
   const submit = async (e: FormEvent) => {
@@ -80,6 +92,7 @@ export default function ComposePage() {
             signature_title: f.signature_title,
             signature_unit: f.signature_unit,
             reference_number: referenceNumber || undefined,
+            template_config: templateConfig,
           } })).data.id;
       } else {
         if (!file) return;
@@ -175,13 +188,32 @@ export default function ComposePage() {
           </div>
           
           {routing === 'peer' && (
-            <div>
-              <label className="mb-1 block text-sm font-bold">Recipients</label>
-              <UserPicker value={recipients} onChange={setRecipients} placeholder="Search staff by name or number..." />
-              {recipients.length === 0 && (
-                <p className="mt-1 text-xs text-ink-soft">Add at least one recipient to send this memo.</p>
-              )}
-            </div>
+            <>
+              <div>
+                <label className="mb-1 block text-sm font-bold">THRU (approval chain, optional)</label>
+                <UserPicker value={thruUsers} onChange={setThruUsers} placeholder="Select approvers in order..." />
+                {thruUsers.length > 0 && (
+                  <div className="mt-2 space-y-1">
+                    {thruUsers.map((u, idx) => (
+                      <div key={u.id} className="flex items-center gap-2 rounded border border-surface-line bg-surface px-2 py-1 text-sm">
+                        <span className="font-mono text-xs text-ink-soft">#{idx + 1}</span>
+                        <span className="flex-1">{u.name}</span>
+                        <button type="button" onClick={() => setThruUsers(thruUsers.filter((_, i) => i !== idx))} className="text-ink-soft hover:text-ink">×</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <p className="mt-1 text-xs text-ink-soft">Approvers must forward in this order before recipients receive the memo.</p>
+              </div>
+              
+              <div>
+                <label className="mb-1 block text-sm font-bold">TO (final recipients)</label>
+                <UserPicker value={recipients} onChange={setRecipients} placeholder="Search staff by name or number..." />
+                {recipients.length === 0 && (
+                  <p className="mt-1 text-xs text-ink-soft">Add at least one recipient to send this memo.</p>
+                )}
+              </div>
+            </>
           )}
           {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
           <button className="btn btn-primary w-full" disabled={busy || !f.subject.trim() || (mode === 'template' ? !f.to.trim() : !file) || (routing === 'peer' && recipients.length === 0)}>{busy ? 'Creating…' : 'Create draft and annotate'}</button>

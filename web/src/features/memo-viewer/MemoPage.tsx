@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCheck, Forward, Send } from 'lucide-react';
+import { CheckCheck, Forward, Send, ArrowRight } from 'lucide-react';
 import { api, errorText } from '@/shared/api';
 import { useAuth } from '@/features/auth/authStore';
-import type { Ann, MemoView } from '@/shared/types';
+import type { Ann, MemoView, TrackingStatus } from '@/shared/types';
 import { useEditor } from './store/editorStore';
 import { loadDocument, LoadedDoc } from './store/loadDocument';
 import { useAutosave } from './hooks';
@@ -14,14 +14,21 @@ import { TemplateStage } from './components/TemplateStage';
 import { NotesAndMinutesPanel } from './components/NotesAndMinutesPanel';
 import { ForwardModal } from './components/ForwardModal/ForwardModal';
 import { SendDialog } from './components/SendDialog';
+import { TrackingTimeline } from './components/TrackingTimeline';
 import { MemoTemplate, A4 } from '@/shared/memoTemplate';
 
 export default function MemoPage() {
   const { id } = useParams(); const nav = useNavigate(); const qc = useQueryClient();
   const me = useAuth((s) => s.me)!;
   const { data, error, refetch } = useQuery({ queryKey: ['memo', id], queryFn: async () => (await api.get<MemoView>(`/memos/${id}`)).data });
+  const { data: tracking, refetch: refetchTracking } = useQuery({ 
+    queryKey: ['memo-tracking', id], 
+    queryFn: async () => (await api.get<TrackingStatus>(`/memos/${id}/tracking`)).data,
+    enabled: !!data && data.memo.status !== 'draft'
+  });
   const [doc, setDoc] = useState<LoadedDoc | null>(null);
   const [fwd, setFwd] = useState(false); const [sendOpen, setSendOpen] = useState(false); const [msg, setMsg] = useState('');
+  const [trackingTab, setTrackingTab] = useState(false);
 
   // Reconstruct full MemoTemplate from stored template data
   const templatePreview: MemoTemplate | null = useMemo(() => {
@@ -108,7 +115,22 @@ export default function MemoPage() {
   const isAuthor = data.memo.created_by === me.id;
   const isTemplate = data.document.kind === 'template';
 
+  // Check if current user is the active THRU person who needs to forward
+  const isCurrentThruPerson = tracking && tracking.memo.has_thru_chain && 
+    tracking.thru_chain.some(r => r.user.id === me.id && r.is_current && !r.forwarded_at);
+
   const complete = async () => { try { await api.post(`/memos/${data.memo.id}/complete`); setMsg('Marked as done.'); } catch (e) { setMsg(errorText(e)); } };
+
+  const forwardThru = async () => {
+    try {
+      await api.post(`/memos/${data.memo.id}/forward-thru`);
+      setMsg('Forwarded to next person in chain.');
+      refetchTracking();
+      qc.invalidateQueries({ queryKey: ['memos'] });
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
 
   return (
     <div className="flex h-full flex-col">
@@ -129,6 +151,20 @@ export default function MemoPage() {
           <p className="text-xs text-ink-soft">{data.memo.ref_no}{data.memo.priority === 'urgent' ? ' · Urgent' : ''}{isDraft ? ' · Draft' : ''}</p>
         </div>
         {msg && <p role="status" className="text-sm">{msg}</p>}
+        {isCurrentThruPerson && (
+          <button className="btn btn-primary" onClick={forwardThru}>
+            <ArrowRight size={16} /> Forward to Next in Chain
+          </button>
+        )}
+        {!isDraft && tracking && (
+          <button 
+            className={`btn ${trackingTab ? 'btn-primary' : 'btn-ghost'}`} 
+            onClick={() => setTrackingTab(!trackingTab)}
+            title="View tracking status"
+          >
+            <CheckCheck size={16} /> Tracking
+          </button>
+        )}
         <button className="btn btn-ghost" onClick={() => window.print()} title="Print memo">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="6 9 6 2 18 2 18 9"></polyline>
@@ -151,7 +187,17 @@ export default function MemoPage() {
         ) : (
           <DocumentStage doc={doc} refNo={data.memo.ref_no} />
         )}
-        <NotesAndMinutesPanel />
+        {trackingTab && tracking ? (
+          <aside className="flex h-full w-96 shrink-0 flex-col border-l border-surface-line bg-white overflow-y-auto" aria-label="Tracking Timeline">
+            <div className="border-b border-surface-line px-4 py-3">
+              <h2 className="text-lg font-bold">Tracking</h2>
+              <p className="text-xs text-ink-soft">View delivery and read status</p>
+            </div>
+            <TrackingTimeline tracking={tracking} />
+          </aside>
+        ) : (
+          <NotesAndMinutesPanel />
+        )}
       </div>
 
       <ForwardModal open={fwd} onClose={() => setFwd(false)} onForwarded={() => { setMsg('Forwarded.'); qc.invalidateQueries({ queryKey: ['memos'] }); }} />

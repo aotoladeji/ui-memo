@@ -5,7 +5,7 @@ import { api, errorText } from '@/shared/api';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
 import { useEffect, useState } from 'react';
 
-interface Row { id: number; ref_no: string; subject: string; priority: string; status: string; unread?: boolean; author: { name: string; title?: string | null; department?: string | null } }
+interface Row { id: number; ref_no: string; subject: string; priority: string; status: string; unread?: boolean; awaiting_thru_forward?: boolean; author: { name: string; title?: string | null; department?: string | null } }
 interface PaginationMeta { current_page: number; last_page: number; per_page: number; total: number; from: number | null; to: number | null }
 interface PaginatedMemos { data: Row[]; meta?: PaginationMeta }
 export type Box = 'inbox' | 'sent' | 'drafts';
@@ -106,7 +106,10 @@ export default function MemoListPage({ box }: { box: Box }) {
                 <span className={`block truncate ${m.unread ? 'font-bold' : ''}`}>{m.unread && <span className="mr-2 inline-block h-2 w-2 rounded-full bg-brand-600 align-middle" aria-label="Unread" />}{m.subject}</span>
                 <span className="text-sm text-ink-soft">{m.author.name}{m.author.title ? `, ${m.author.title}` : ''} · {m.ref_no}</span>
               </span>
-              {m.priority === 'urgent' && <span className="rounded-full bg-brand-600 px-3 py-0.5 text-xs font-bold text-white">Urgent</span>}
+              <span className="flex items-center gap-2">
+                {m.awaiting_thru_forward && <span className="rounded-full bg-orange-500 px-3 py-0.5 text-xs font-bold text-white">Awaiting Your Forward</span>}
+                {m.priority === 'urgent' && <span className="rounded-full bg-brand-600 px-3 py-0.5 text-xs font-bold text-white">Urgent</span>}
+              </span>
             </Link></li>
           ))}
         </ul>

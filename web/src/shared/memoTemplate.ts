@@ -3,6 +3,43 @@
 export const UNIVERSITY = { name: 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA', logo: '/ui_logo.png', heading: 'INTERNAL MEMORANDUM' } as const;
 export const A4 = { w: 595, h: 842 } as const;
 
+export interface FontConfig {
+  family: string;
+  size: number;
+  weight: 'normal' | 'bold';
+  color: string;
+}
+
+export interface TemplateConfig {
+  university_name: string;
+  header_labels: {
+    from: string;
+    to: string;
+    thru: string;
+    date: string;
+    ref: string;
+    subject: string;
+  };
+  fonts: {
+    department_name: FontConfig;
+    university_name: FontConfig;
+    header_labels: FontConfig;
+    body: FontConfig;
+  };
+  logo_config: {
+    position: 'top-left' | 'top-center' | 'top-right' | 'bottom-left' | 'bottom-right' | 'none';
+    size: number;
+  };
+  custom_lines: Array<{
+    text: string;
+    position: 'before_heading' | 'after_heading';
+    font_family: string;
+    font_size: number;
+    font_weight: 'normal' | 'bold';
+    font_color: string;
+  }>;
+}
+
 export interface MemoTemplate {
   v: 1;
   department_id: number | null;
@@ -18,6 +55,7 @@ export interface MemoTemplate {
   body: string;
   signature: { name: string; title: string; unit: string };
   reference_number?: string;    // optional reference number (e.g. UI/CODE/2024/0001)
+  template_config?: TemplateConfig; // optional template customization
 }
 
 export const todayIso = () => new Date().toISOString().slice(0, 10);
