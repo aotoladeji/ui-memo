@@ -18,6 +18,8 @@ import {
   Users,
 } from "lucide-react";
 import { useAuth } from "@/features/auth/authStore";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/shared/api";
 
 const link = ({ isActive }: { isActive: boolean }) =>
   `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold ${isActive ? "bg-brand-600 text-white" : "hover:bg-brand-50"}`;
@@ -29,6 +31,13 @@ export default function AppLayout() {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [loc.pathname]);
   const isAdmin = me?.role === "super_admin" || me?.role === "admin";
+  const { data: unread, isError: unreadError } = useQuery({
+    queryKey: ['inbox-unread-count', me?.id],
+    queryFn: async () => (await api.get<{ count: number }>('/memos/unread-count')).data.count,
+    enabled: !!me,
+    refetchInterval: 15000,
+  });
+  const badge = unread ? <span className="ml-auto rounded-full bg-red-600 px-2 py-0.5 text-xs text-white" aria-label={`${unread} unread memos`}>{unread}</span> : null;
 
   return (
     <div className="flex h-full flex-col md:flex-row">
@@ -46,6 +55,7 @@ export default function AppLayout() {
           onClick={() => setOpen((o) => !o)}
         >
           <Menu size={18} />
+          {badge}
         </button>
       </header>
       <nav
@@ -66,8 +76,9 @@ export default function AppLayout() {
           </span>
         </Link>
         <NavLink to="/inbox" className={link}>
-          <Inbox size={16} /> Inbox
+          <Inbox size={16} /> Inbox {badge}
         </NavLink>
+        {unreadError && <p role="status" className="px-3 text-xs text-red-700">Unread count unavailable.</p>}
         <NavLink to="/sent" className={link}>
           <Send size={16} /> Sent
         </NavLink>

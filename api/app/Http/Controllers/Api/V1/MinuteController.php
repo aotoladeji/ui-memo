@@ -22,6 +22,7 @@ class MinuteController extends Controller
             'x' => 'required|numeric|between:0,1',
             'y' => 'required|numeric|between:0,1',
             'body' => 'required|string|max:5000',
+            'addressed_to' => 'nullable|string|max:255',
             'color' => 'nullable|string|max:9',
             'classification' => 'nullable|in:standard,executive,confidential',
         ]);
@@ -40,6 +41,7 @@ class MinuteController extends Controller
             'x' => $d['x'],
             'y' => $d['y'],
             'body' => $d['body'],
+            'addressed_to' => $d['addressed_to'] ?? null,
             'color' => $d['color'] ?? '#E0E7FF',
             'classification' => $d['classification'] ?? ($r->user()->is_executive ? 'executive' : 'standard'),
         ]);
@@ -59,12 +61,13 @@ class MinuteController extends Controller
             'x' => 'numeric|between:0,1',
             'y' => 'numeric|between:0,1',
             'body' => 'string|max:5000',
+            'addressed_to' => 'nullable|string|max:255',
         ]);
 
         $this->assertVisible($r, $minute, $vis, isset($d['route_id']) ? (int) $d['route_id'] : null);
         abort_unless($minute->author_id === $r->user()->id, 403, 'Only the author can edit this minute.');
 
-        $updateData = array_intersect_key($d, array_flip(['page_number', 'x', 'y', 'body']));
+        $updateData = array_intersect_key($d, array_flip(['page_number', 'x', 'y', 'body', 'addressed_to']));
         $minute->update($updateData);
 
         return response()->json($minute->fresh());

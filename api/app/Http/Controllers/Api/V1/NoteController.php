@@ -17,6 +17,7 @@ class NoteController extends Controller
             'x' => 'required|numeric|between:0,1',
             'y' => 'required|numeric|between:0,1',
             'body' => 'required|string|max:5000',
+            'addressed_to' => 'nullable|string|max:255',
             'color' => 'nullable|string|max:9',
             'classification' => 'nullable|in:standard,executive,confidential',
             'visibility_scope' => 'nullable|in:chain,private',
@@ -46,12 +47,13 @@ class NoteController extends Controller
             'x' => 'numeric|between:0,1',
             'y' => 'numeric|between:0,1',
             'body' => 'string|max:5000',
+            'addressed_to' => 'nullable|string|max:255',
             'requires_action' => 'boolean',
             'status' => 'in:open,resolved',
         ]);
         $this->assertVisible($r, $note, $vis, isset($d['route_id']) ? (int) $d['route_id'] : null);
         $isAuthor = $note->author_id === $r->user()->id;
-        $layout = array_intersect_key($d, array_flip(['page_number', 'x', 'y', 'body', 'requires_action']));
+        $layout = array_intersect_key($d, array_flip(['page_number', 'x', 'y', 'body', 'requires_action', 'addressed_to']));
         abort_if(!empty($layout) && !$isAuthor, 403, 'Only the author can edit this note.');
         if (isset($d['status'])) {
             abort_unless($isAuthor || $note->assigned_to === $r->user()->id, 403, 'Only the author or assignee can resolve.');

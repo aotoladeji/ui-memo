@@ -9,9 +9,15 @@ interface Row { id: number; name: string; staff_no: string; email: string; role:
 interface PreviewRow { row: number; data: { staff_no: string; name: string; email: string; faculty: string; department: string; designation: string; category: string } }
 interface ImportResult { success: boolean; preview?: PreviewRow[]; total?: number; preview_count?: number; file_path?: string; message?: string; imported?: number; failed?: number; errors?: any[]; mapping?: { faculties_created: string[]; departments_created: string[]; units_created: string[] } }
 interface PaginatedResponse { data: Row[]; current_page: number; last_page: number; per_page: number; total: number; from: number; to: number }
+interface OrgFaculty { departments: { units: { id: number; name: string }[] }[] }
 
 const ROLE: Record<string, string> = { super_admin: 'SuperAdmin', admin: 'Admin', unit_head: 'Unit Head', staff: 'Staff' };
 const POSITION: Record<string, string> = { HOD: 'Head of Department', Dean: 'Dean', VC: 'Vice-Chancellor', DVC: 'Deputy VC', Registrar: 'Registrar', Bursar: 'Bursar', Director: 'Director' };
+
+const fetchUnits = async () => {
+  const { data } = await api.get<OrgFaculty[]>('/admin/org');
+  return data.flatMap((faculty) => faculty.departments.flatMap((department) => department.units));
+};
 
 export default function PeoplePage() {
   useDocumentTitle('People');
@@ -420,7 +426,7 @@ function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => voi
 
   const { data: units } = useQuery({
     queryKey: ['units'],
-    queryFn: async () => (await api.get<{ data: any[] }>('/admin/org')).data.data.flatMap((f: any) => f.departments.flatMap((d: any) => d.units)),
+    queryFn: fetchUnits,
     enabled: open,
   });
 
@@ -614,7 +620,7 @@ function EditStaffModal({ open, onClose, user }: { open: boolean; onClose: () =>
 
   const { data: units } = useQuery({
     queryKey: ['units'],
-    queryFn: async () => (await api.get<{ data: any[] }>('/admin/org')).data.data.flatMap((f: any) => f.departments.flatMap((d: any) => d.units)),
+    queryFn: fetchUnits,
     enabled: open,
   });
 

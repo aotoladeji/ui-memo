@@ -15,12 +15,12 @@ export interface MinuteReply { id: number; minute_id: number; author_id: number;
 export interface Note {
   id: number; memo_id: number; page_number: number; x: number; y: number; body: string;
   classification: Classification; requires_action: boolean; status: 'open' | 'resolved';
-  author_id: number; assigned_to: number | null; color: string;
+  author_id: number; assigned_to: number | null; addressed_to?: string | null; color: string;
 }
 export interface Minute {
   id: number; memo_id: number; page_number: number; x: number; y: number; 
   body: string; classification: Classification;
-  author_id: number; created_at: string; color: string;
+  author_id: number; created_at: string; addressed_to?: string | null; color: string;
 }
 export interface Ann {
   id: string;                 // client id (stable); server id kept separately

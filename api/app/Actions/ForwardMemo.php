@@ -10,9 +10,16 @@ class ForwardMemo
 {
     public function __construct(private RoutingGuard $guard, private ChainVisibility $vis) {}
 
-    public function handle(User $sender, Memo $memo, array $in): MemoRoute
+    public function handle(User $sender, Memo $memo, array $in, bool $thruStep = false): MemoRoute
     {
-        return DB::transaction(function () use ($sender, $memo, $in) {
+        return DB::transaction(function () use ($sender, $memo, $in, $thruStep) {
+            $currentMemo = Memo::findOrFail($memo->id);
+            abort_if(
+                !$thruStep && !empty($currentMemo->thru_chain) && is_null($currentMemo->thru_completed_at),
+                409,
+                'This memo is still in its THRU approval chain.'
+            );
+
             // 1. Sender must hold the memo. Their latest hop becomes the parent.
             $parent = $this->vis->viewerRoute($memo, $sender, $in['from_route_id'] ?? null);
 

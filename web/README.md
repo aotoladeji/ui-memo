@@ -4,35 +4,29 @@ React + TypeScript frontend for the University of Ibadan Memo System.
 
 ## Quick Start
 
-### Demo Mode (Standalone)
+### Development
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` - No backend required!
+Open `http://localhost:5173`. The Laravel backend must be running at `http://localhost:8000`.
 
-### With Laravel Backend
+### Production build
 
 ```bash
-npm install
-cp .env.example .env
-# Edit .env: set VITE_USE_MOCK=false
-npm run dev
+npm run build
 ```
-
-Ensure Laravel backend is running at `http://localhost:8000`.
 
 ## Available Scripts
 
 | Command | Description |
 |---------|-------------|
-| `npm run dev` | Start development server (demo mode) |
+| `npm run dev` | Start Vite and connect to the Laravel API |
 | `npm run build` | Production build → `dist/` |
 | `npm run preview` | Preview production build locally |
 | `npm run test` | Run Vitest tests |
-| `npm run lint` | Lint code with ESLint |
 | `npm run typecheck` | TypeScript type checking |
 
 ## Environment Configuration
@@ -40,25 +34,11 @@ Ensure Laravel backend is running at `http://localhost:8000`.
 ### `.env` File
 
 ```env
-# Mock mode (true = demo, false = connect to Laravel)
-VITE_USE_MOCK=true
-
 # API base URL
 VITE_API_BASE=/api/v1
 ```
 
-### Modes
-
-**Demo Mode** (`VITE_USE_MOCK=true`):
-- Self-contained demo
-- Mock data in localStorage
-- No backend needed
-- Perfect for presentations
-
-**API Mode** (`VITE_USE_MOCK=false`):
-- Connects to Laravel backend
-- Real database persistence
-- Full production features
+The application always uses the Laravel API. Browser mock data is restricted to automated tests.
 
 ## Project Structure
 
@@ -98,7 +78,7 @@ src/
 │       │   ├── DocumentStage.tsx  # PDF viewer
 │       │   ├── TemplateStage.tsx  # Template viewer
 │       │   ├── Toolbar.tsx        # Annotation tools
-│       │   ├── NoteThreadPanel.tsx # Sticky notes
+│       │   ├── NotesAndMinutesPanel.tsx # Sticky notes and minutes
 │       │   ├── ForwardModal/      # Forward dialog
 │       │   ├── SendDialog.tsx     # Send draft
 │       │   └── layers/            # Canvas layers
@@ -109,14 +89,14 @@ src/
 │           └── useAutosave.ts     # Auto-save hook
 │
 ├── shared/                # Shared utilities
-│   ├── api.ts            # Axios client & mock router
+│   ├── api.ts            # Axios client
 │   ├── types.ts          # TypeScript types
 │   ├── memoTemplate.ts   # Template utilities
 │   ├── UserPicker.tsx    # Staff search component
 │   ├── ui.tsx            # Reusable UI components
 │   └── useDocumentTitle.ts
 │
-├── mock/                 # Demo data (only loaded if VITE_USE_MOCK=true)
+├── mock/                 # API fixtures used only by automated tests
 │   ├── db.ts            # In-memory database
 │   ├── handlers.ts      # API endpoint handlers
 │   └── pdf.ts           # Sample PDF generator
@@ -261,14 +241,6 @@ Output in `dist/` directory. Deploy to any static host (Nginx, Apache, CDN).
 2. CORS configured in Laravel? Check `config/cors.php`
 3. Environment variable set? `VITE_USE_MOCK=false`
 
-### Mock Mode Not Working
-
-**Problem:** Changes not persisting in demo mode
-
-**Solution:** Check browser localStorage. Clear it to reset:
-```javascript
-localStorage.clear();
-```
 
 ### PDF Not Rendering
 

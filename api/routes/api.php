@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Api\V1\{AnnotationController, AuthController, ForwardController, MemoController, MemoTrackingController, MinuteController, NoteController, UserDirectoryController};
+use App\Http\Controllers\Api\V1\{AnnotationController, AuthController, ForwardController, MemoController, MemoTrackingController, MinuteController, NoteController, UnitDirectoryController, UserDirectoryController};
 use App\Http\Controllers\Api\V1\Admin\{OrgController, UserAdminController};
 use Illuminate\Support\Facades\Route;
 
@@ -12,9 +12,11 @@ Route::prefix('v1')->group(function () {
         Route::post('auth/logout', [AuthController::class, 'logout']);
         Route::post('auth/change-password', [AuthController::class, 'changePassword']);
         Route::get('users/search', [UserDirectoryController::class, 'index']);
+        Route::get('units', [UnitDirectoryController::class, 'index']);
 
         // Memos
         Route::get('memos', [MemoController::class, 'index']);
+        Route::get('memos/unread-count', [MemoController::class, 'unreadCount']);
         Route::post('memos', [MemoController::class, 'store']);
         Route::get('memos/{memo}', [MemoController::class, 'show']);
         Route::patch('memos/{memo}/template', [MemoController::class, 'updateTemplate']);
@@ -44,6 +46,7 @@ Route::prefix('v1')->group(function () {
         // THRU routing and tracking
         Route::get('memos/{memo}/tracking', [MemoTrackingController::class, 'show']);
         Route::post('memos/{memo}/forward-thru', [MemoTrackingController::class, 'forwardThru']);
+        Route::post('memos/{memo}/forward-thru-preview', [MemoTrackingController::class, 'previewForwardThru']);
 
         // Department logo (viewable by authenticated users)
         Route::get('departments/{department}/logo', [OrgController::class, 'showLogo']);

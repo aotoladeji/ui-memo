@@ -46,8 +46,8 @@ export function SendDialog({ open, onClose, memoId, routing, onSent }: { open: b
       {routing !== 'global' && (
         <>
           <div className="mb-4">
-            <label className="mb-1 block text-sm font-bold">THRU (approval chain, optional)</label>
-            <UserPicker value={thru} onChange={setThru} placeholder="Select approvers in order..." />
+            <label className="mb-1 block text-sm font-bold">Approval chain (THRU, optional)</label>
+            <UserPicker value={thru} onChange={setThru} excludeIds={to.map((user) => user.id)} placeholder="Select approvers..." />
             {thru.length > 0 && (
               <div className="mt-2 space-y-1">
                 {thru.map((u, idx) => (
@@ -66,12 +66,12 @@ export function SendDialog({ open, onClose, memoId, routing, onSent }: { open: b
                 ))}
               </div>
             )}
-            <p className="mt-1 text-xs text-ink-soft">Use the arrows to set who sees it first, next, and last. Approvers must forward in this order before recipients receive the memo.</p>
+            <p className="mt-1 text-xs text-ink-soft">The numbered list is the order approvers receive the memo. Use the arrows to reorder only selected approvers; final recipients receive it after the chain completes.</p>
           </div>
           
           <div>
-            <label className="mb-1 block text-sm font-bold">TO (final recipients)</label>
-            <UserPicker value={to} onChange={setTo} />
+            <label className="mb-1 block text-sm font-bold">Final recipients (TO)</label>
+            <UserPicker value={to} onChange={setTo} excludeIds={thru.map((user) => user.id)} />
           </div>
         </>
       )}

@@ -3,6 +3,7 @@ import { CheckCircle2, Lock } from 'lucide-react';
 import { useEditor, useEditorShallow } from '../../store/editorStore';
 import { api, errorText } from '@/shared/api';
 import { UserPicker } from '@/shared/UserPicker';
+import { useAuth } from '@/features/auth/authStore';
 import type { Note, UserLite } from '@/shared/types';
 
 /** Layer 2: HTML sticky-note pins at normalised (x, y) per page. Transparent to the canvas below except on pins. */
@@ -32,40 +33,39 @@ function NotePin({ note, width, height }: { note: Note; width: number; height: n
   const activeNoteId = useEditor((s) => s.activeNoteId);
   const setActive = useEditor((s) => s.setActive);
   const moveNote = useEditor((s) => s.moveNote);
+  const upsertNote = useEditor((s) => s.upsertNote);
   const deleteNote = useEditor((s) => s.deleteNote);
   const readOnly = useEditor((s) => s.readOnly);
   const replies = useEditorShallow((s) => s.replies[note.id] ?? []);
   const author = useEditor((s) => s.authors[note.author_id]);
   const assignee = useEditor((s) => note.assigned_to ? s.authors[note.assigned_to] : null);
   const drag = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
-  const me = useAuthId();
-  const canMove = !readOnly && note.author_id === me;
-  const canDelete = !readOnly && note.author_id === me;
+  const me = useAuth((s) => s.me);
+  const canMove = !readOnly && note.author_id === me?.id;
+  const canDelete = canMove;
   const open = note.requires_action && note.status === 'open';
   
   const [editingHeader, setEditingHeader] = useState(false);
-  const [editingFooter, setEditingFooter] = useState(false);
   const [headerText, setHeaderText] = useState('');
-  const [footerText, setFooterText] = useState('');
+  const [headerError, setHeaderError] = useState('');
 
   const handleHeaderClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setHeaderText(assignee?.name || '');
+    if (!canMove) return;
+    setHeaderError('');
+    setHeaderText(note.addressed_to ?? assignee?.name ?? '');
     setEditingHeader(true);
   };
 
-  const handleFooterClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setFooterText(author?.name || '');
-    setEditingFooter(true);
-  };
-
-  const saveHeader = () => {
-    setEditingHeader(false);
-  };
-
-  const saveFooter = () => {
-    setEditingFooter(false);
+  const saveHeader = async () => {
+    try {
+      const { data } = await api.patch<Note>(`/notes/${note.id}`, { addressed_to: headerText.trim() || null, route_id: routeId });
+      upsertNote(data);
+      setEditingHeader(false);
+      setHeaderError('');
+    } catch (e) {
+      setHeaderError(errorText(e));
+    }
   };
 
   const handleDelete = async (e: React.MouseEvent) => {
@@ -88,7 +88,7 @@ function NotePin({ note, width, height }: { note: Note; width: number; height: n
       role="button"
       tabIndex={0}
       onPointerDown={(e) => { 
-        if (!canMove || editingHeader || editingFooter) return;
+        if (!canMove || editingHeader) return;
         (e.target as HTMLElement).setPointerCapture(e.pointerId); 
         drag.current = { sx: e.clientX, sy: e.clientY, ox: note.x, oy: note.y, moved: false }; 
       }}
@@ -107,7 +107,7 @@ function NotePin({ note, width, height }: { note: Note; width: number; height: n
         catch { moveNote(note.id, note.page_number, d.ox, d.oy); }   // roll back
       }}
       onClick={(e) => {
-        if (!drag.current?.moved && !editingHeader && !editingFooter) {
+        if (!drag.current?.moved && !editingHeader) {
           setActive(note.id);
         }
       }}>
@@ -133,7 +133,8 @@ function NotePin({ note, width, height }: { note: Note; width: number; height: n
             value={headerText}
             onChange={(e) => setHeaderText(e.target.value)}
             onBlur={saveHeader}
-            onKeyDown={(e) => { if (e.key === 'Enter') saveHeader(); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+            maxLength={255}
             placeholder="Addressed to"
             autoFocus
             onClick={(e) => e.stopPropagation()}
@@ -141,9 +142,10 @@ function NotePin({ note, width, height }: { note: Note; width: number; height: n
         ) : (
           <span className="flex items-center gap-1 font-bold text-[11px]">
             {note.classification === 'executive' && <Lock size={11} aria-label="Executive note" />}
-            {assignee ? assignee.name : <span className="text-gray-400 italic">Addressed to</span>}
+            {note.addressed_to || assignee?.name || <span className="text-gray-400 italic">Addressed to</span>}
           </span>
         )}
+        {headerError && <span role="alert" className="text-red-700">{headerError}</span>}
       </div>
       
       {/* Note body */}
@@ -165,23 +167,8 @@ function NotePin({ note, width, height }: { note: Note; width: number; height: n
         </div>
       )}
       
-      {/* Footer: Author - Editable with single click */}
-      <div className="mt-1 pt-1 border-t border-gray-400/30 text-[9px] text-gray-600 cursor-text" onClick={handleFooterClick}>
-        {editingFooter ? (
-          <input
-            type="text"
-            className="w-full bg-white/80 px-1 text-[9px] border border-brand-500 rounded"
-            value={footerText}
-            onChange={(e) => setFooterText(e.target.value)}
-            onBlur={saveFooter}
-            onKeyDown={(e) => { if (e.key === 'Enter') saveFooter(); }}
-            placeholder="From"
-            autoFocus
-            onClick={(e) => e.stopPropagation()}
-          />
-        ) : (
-          <>From: {author?.name ?? <span className="text-gray-400 italic">Staff</span>}</>
-        )}
+      <div className="mt-1 pt-1 border-t border-gray-400/30 text-[9px] text-gray-600">
+        From: {author?.name ?? (note.author_id === me?.id ? me.name : 'Unknown user')}
       </div>
     </div>
   );
@@ -194,18 +181,20 @@ function NoteComposer({ x, y, page, nx, ny }: { x: number; y: number; page: numb
   const upsertNote = useEditor((s) => s.upsertNote);
   const setActive = useEditor((s) => s.setActive);
   const [body, setBody] = useState(''); const [req, setReq] = useState(false);
+  const [addressedTo, setAddressedTo] = useState('');
   const [assignee, setAssignee] = useState<UserLite[]>([]); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
 
   const save = async () => {
     setBusy(true); setErr('');
     try {
-      const { data } = await api.post<Note>(`/memos/${memoId}/notes`, { page_number: page, x: nx, y: ny, body, requires_action: req, assigned_to: assignee[0]?.id ?? null, route_id: routeId });
+      const { data } = await api.post<Note>(`/memos/${memoId}/notes`, { page_number: page, x: nx, y: ny, body, addressed_to: addressedTo.trim() || null, requires_action: req, assigned_to: assignee[0]?.id ?? null, route_id: routeId });
       upsertNote(data); setActive(data.id); setDraft(null);
     } catch (e) { setErr(errorText(e)); } finally { setBusy(false); }
   };
 
   return (
     <div className="pointer-events-auto absolute z-30 w-64 rounded-lg border border-surface-line bg-white p-3 shadow-xl" style={{ left: Math.max(8, x - 20), top: y + 8 }}>
+      <input className="field mb-2" placeholder="Addressed to" aria-label="Addressed to" maxLength={255} value={addressedTo} onChange={(e) => setAddressedTo(e.target.value)} />
       <textarea autoFocus className="field h-20 resize-none" placeholder="Write a note" value={body} onChange={(e) => setBody(e.target.value)} />
       <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={req} onChange={(e) => setReq(e.target.checked)} /> Requires action or reply</label>
       {req && <div className="mt-2"><UserPicker single value={assignee} onChange={setAssignee} placeholder="Assign to (optional)" /></div>}
@@ -218,6 +207,4 @@ function NoteComposer({ x, y, page, nx, ny }: { x: number; y: number; page: numb
   );
 }
 
-import { useAuth } from '@/features/auth/authStore';
-function useAuthId() { return useAuth((s) => s.me?.id); }
 const clamp = (v: number) => Math.min(1, Math.max(0, v));

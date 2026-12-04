@@ -51,6 +51,11 @@ export function TrackingTimeline({ tracking }: { tracking: TrackingStatus }) {
                         Delivered: {new Date(recipient.delivered_at).toLocaleString()}
                       </p>
                     )}
+                    {recipient.read_at && (
+                      <p className="text-green-700 font-medium">
+                        ✓ Read: {new Date(recipient.read_at).toLocaleString()}
+                      </p>
+                    )}
                     {recipient.forwarded_at && (
                       <p className="text-green-700 font-medium">
                         ✓ Forwarded: {new Date(recipient.forwarded_at).toLocaleString()}

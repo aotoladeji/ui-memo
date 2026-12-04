@@ -129,7 +129,7 @@ function NoteThread({ note }: { note: Note }) {
         <div className="flex-1">
           <span className="flex items-center gap-1 font-bold text-gray-800">
             {note.classification === 'executive' && <Lock size={12} aria-label="Executive note" />}
-            {author?.name ?? 'Staff'}
+            {author?.name ?? (note.author_id === me.id ? me.name : 'Unknown user')}
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -147,6 +147,7 @@ function NoteThread({ note }: { note: Note }) {
       
       {!collapsed && (
         <>
+          {note.addressed_to && <p className="text-xs text-gray-700">To: {note.addressed_to}</p>}
           <p className="mt-1 whitespace-pre-wrap text-gray-800">{note.body}</p>
           {open && <p className="mt-2 inline-block rounded bg-red-400 px-2 py-0.5 text-xs font-bold text-white shadow-sm">Requires action or reply</p>}
           {note.status === 'resolved' && <p className="mt-2 flex items-center gap-1 text-xs text-green-700"><CheckCircle2 size={12} /> Resolved</p>}
@@ -155,7 +156,7 @@ function NoteThread({ note }: { note: Note }) {
             <ul className="mt-3 space-y-2 border-l-2 border-gray-400 pl-3">
               {replies.map((r) => (
                 <li key={r.id} className="text-gray-800">
-                  <span className="font-bold">{authors[r.author_id]?.name ?? (r.author_id === me.id ? 'You' : 'Staff')}</span>
+                  <span className="font-bold">{authors[r.author_id]?.name ?? (r.author_id === me.id ? me.name : 'Unknown user')}</span>
                   <p className="whitespace-pre-wrap text-sm">{r.body}</p>
                 </li>
               ))}
@@ -228,7 +229,7 @@ function MinuteThread({ minute }: { minute: Minute }) {
       <header className="mb-2 flex items-start justify-between gap-2">
         <div className="flex-1">
           <div className="flex items-center gap-2">
-            <span className="font-bold text-ink">{author?.name ?? 'Staff'}</span>
+            <span className="font-bold text-ink">{author?.name ?? (minute.author_id === me.id ? me.name : 'Unknown user')}</span>
             {minute.classification === 'executive' && (
               <span className="flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
                 <Lock size={10} /> Executive
@@ -239,6 +240,7 @@ function MinuteThread({ minute }: { minute: Minute }) {
             <Clock size={12} />
             {formatDate(minute.created_at)}
           </div>
+          {minute.addressed_to && <p className="mt-1 text-xs text-ink-soft">To: {minute.addressed_to}</p>}
         </div>
         <button 
           className="text-ink-soft hover:text-ink transition-transform"
@@ -261,7 +263,7 @@ function MinuteThread({ minute }: { minute: Minute }) {
                   <div className="flex items-start gap-2">
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold">{authors[r.author_id]?.name ?? (r.author_id === me.id ? 'You' : 'Staff')}</span>
+                        <span className="text-sm font-bold">{authors[r.author_id]?.name ?? (r.author_id === me.id ? me.name : 'Unknown user')}</span>
                         <span className="text-xs text-ink-soft">{formatDate(r.created_at)}</span>
                       </div>
                       <p className="mt-1 whitespace-pre-wrap text-sm text-ink-soft">{r.body}</p>

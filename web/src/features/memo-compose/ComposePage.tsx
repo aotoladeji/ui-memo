@@ -1,6 +1,7 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDown, ArrowUp, FileText, Upload } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { FileText, Upload } from 'lucide-react';
 import { api, errorText } from '@/shared/api';
 import { useAuth } from '@/features/auth/authStore';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
@@ -8,12 +9,11 @@ import { measureFile } from '@/features/memo-viewer/store/loadDocument';
 import { MemoTemplate, pageDims, paginate, templatePageCount, todayIso } from '@/shared/memoTemplate';
 import { TemplateFields, TemplateForm } from '@/features/memo-template/TemplateForm';
 import { TemplateSheet } from '@/features/memo-template/TemplateSheet';
-import { UserPicker } from '@/shared/UserPicker';
-import type { UserLite } from '@/shared/types';
 import { loadCustomPresets, loadSelectedPreset } from '@/shared/templatePresets';
 import { resolveTemplateConfig } from '@/shared/templatePresetConfig';
 
 type Mode = 'template' | 'upload';
+interface UnitOption { id: number; name: string; department_id: number; department_name: string }
 
 export default function ComposePage() {
   useDocumentTitle('New memo');
@@ -22,8 +22,6 @@ export default function ComposePage() {
   const [mode, setMode] = useState<Mode>('template');
   const [routing, setRouting] = useState<'internal_unit' | 'peer' | 'global'>('peer'); 
   const [priority, setPriority] = useState('normal');
-  const [recipients, setRecipients] = useState<UserLite[]>([]);
-  const [thruUsers, setThruUsers] = useState<UserLite[]>([]);
   const [f, setF] = useState<TemplateFields>({ 
     subject: '', 
     to: '', 
@@ -36,12 +34,20 @@ export default function ComposePage() {
     from_staff_no: me.staff_no || '',
     signature_name: me.name,
     signature_title: '',
-    signature_unit: me.unit_name || ''
+    signature_unit: me.unit_name || '',
+    signature_unit_id: me.unit_id?.toString() || '',
   });
   const [referenceNumber, setReferenceNumber] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const canGlobal = me.role === 'super_admin' || me.can_send_global_broadcast;
+  const { data: units = [], isLoading: unitsLoading, error: unitsError } = useQuery({
+    queryKey: ['unit-directory'],
+    queryFn: async () => (await api.get<UnitOption[]>('/units')).data,
+  });
+  const signatureUnit = units.find((unit) => unit.id === Number(f.signature_unit_id));
+  const departmentId = signatureUnit?.department_id ?? me.department_id;
+  const departmentName = signatureUnit?.department_name || me.department_name || signatureUnit?.name || me.unit_name || me.faculty_name || 'University of Ibadan';
   const [departmentConfig, setDepartmentConfig] = useState<any>(null);
   const selectedPreset = loadSelectedPreset(me.id);
   const customPresets = loadCustomPresets(me.id);
@@ -49,26 +55,23 @@ export default function ComposePage() {
   const baseDeptConfig = departmentConfig ? { ...departmentConfig, hide_department_name: true } : { hide_department_name: true, university_name: 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA', header_labels:{from:'FROM',to:'TO',thru:'THRU',date:'DATE',ref:'REF',subject:'SUBJECT'}, fonts:{department_name:{family:'Times New Roman',size:16,weight:'bold',color:'#000000'},university_name:{family:'Times New Roman',size:11,weight:'bold',color:'#000000'},header_labels:{family:'Times New Roman',size:12,weight:'bold',color:'#000000'},body:{family:'Times New Roman',size:12,weight:'normal',color:'#000000'}}, logo_config:{position:'top-center',size:50}, custom_lines:[] };
   const activeTemplateConfig = selectedPreset.mode === 'default' ? baseDeptConfig as any : resolveTemplateConfig(selectedPreset.mode, baseDeptConfig, selectedCustom?.config);
 
-  const moveThru = (idx: number, dir: -1 | 1) => {
-    const next = [...thruUsers];
-    const target = idx + dir;
-    if (target < 0 || target >= next.length) return;
-    [next[idx], next[target]] = [next[target], next[idx]];
-    setThruUsers(next);
-  };
-
-  useMemo(() => {
-    if (me.department_id) {
-      api.get(`/admin/departments/${me.department_id}/template`)
-        .then(res => setDepartmentConfig(res.data.template_config))
-        .catch(() => setDepartmentConfig(null));
+  useEffect(() => {
+    let active = true;
+    if (!departmentId) {
+      setDepartmentConfig(null);
+      return () => { active = false; };
     }
-  }, [me.department_id]);
+
+    api.get(`/admin/departments/${departmentId}/template`)
+      .then((res) => { if (active) setDepartmentConfig(res.data.template_config); })
+      .catch(() => { if (active) setDepartmentConfig(null); });
+    return () => { active = false; };
+  }, [departmentId]);
 
   const preview: MemoTemplate = useMemo(() => ({
     v: 1, 
-    department_id: me.department_id ?? null,
-    department_name: me.department_name || me.unit_name || me.faculty_name || 'University of Ibadan', 
+    department_id: departmentId ?? null,
+    department_name: departmentName,
     office_line: f.office_line,
     from_name: f.from_name, 
     from_staff_no: f.from_staff_no, 
@@ -93,8 +96,8 @@ export default function ComposePage() {
         const n = templatePageCount(f.body);
         id = (await api.post('/memos', { kind: 'template', subject: f.subject, routing_type: routing, priority, page_count: n, page_dims: pageDims(n),
           template: { 
-            department_id: me.department_id ?? null,
-            department_name: me.department_name || me.unit_name || me.faculty_name || 'University of Ibadan',
+            department_id: departmentId ?? null,
+            department_name: departmentName,
             to: f.to, 
             thru: f.thru,
             cc: f.cc,
@@ -106,6 +109,7 @@ export default function ComposePage() {
             signature_name: f.signature_name,
             signature_title: '',
             signature_unit: f.signature_unit,
+            signature_unit_id: Number(f.signature_unit_id),
             reference_number: referenceNumber || undefined,
             template_config: activeTemplateConfig,
             template_preset: { mode: selectedPreset.mode, custom_id: selectedPreset.customId, custom_name: selectedCustom?.name },
@@ -162,7 +166,13 @@ export default function ComposePage() {
                 <input className="field mt-1" value={referenceNumber} onChange={(e) => setReferenceNumber(e.target.value)} maxLength={50} placeholder="e.g. UI/CODE/2024/0001" />
                 <span className="text-xs text-ink-soft">Auto-generated, but you can customize it</span>
               </label>
-              <TemplateForm value={f} onChange={setF} />
+              <TemplateForm
+                value={f}
+                onChange={setF}
+                units={units}
+                unitsLoading={unitsLoading}
+                unitsError={unitsError ? errorText(unitsError) : null}
+              />
             </>
           ) : (
             <>
@@ -194,7 +204,7 @@ export default function ComposePage() {
             </>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm font-bold">Send to
+            <label className="block text-sm font-bold">Delivery type
               <select className="field mt-1" value={routing} onChange={(e) => setRouting(e.target.value as typeof routing)}>
                 <option value="peer">Specific people</option><option value="internal_unit">My unit only</option>
                 <option value="global" disabled={!canGlobal}>All staff{canGlobal ? '' : ' (not permitted)'}</option>
@@ -202,40 +212,9 @@ export default function ComposePage() {
             <label className="block text-sm font-bold">Priority
               <select className="field mt-1" value={priority} onChange={(e) => setPriority(e.target.value)}><option value="normal">Normal</option><option value="urgent">Urgent</option></select></label>
           </div>
-          
-          {routing === 'peer' && (
-            <>
-              <div>
-                <label className="mb-1 block text-sm font-bold">THRU (approval chain, optional)</label>
-                <UserPicker value={thruUsers} onChange={setThruUsers} placeholder="Select approvers in order..." />
-                {thruUsers.length > 0 && (
-                  <div className="mt-2 space-y-1">
-                    {thruUsers.map((u, idx) => (
-                      <div key={u.id} className="flex items-center gap-2 rounded border border-surface-line bg-surface px-2 py-1 text-sm">
-                        <span className="font-mono text-xs text-ink-soft">#{idx + 1}</span>
-                        <span className="flex-1">{u.name}</span>
-                        {idx === 0 && <span className="rounded bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">First</span>}
-                        <button type="button" disabled={idx === 0} onClick={() => moveThru(idx, -1)} className="text-ink-soft hover:text-ink disabled:opacity-30" title="Move earlier" aria-label={`Move ${u.name} earlier`}><ArrowUp size={14} /></button>
-                        <button type="button" disabled={idx === thruUsers.length - 1} onClick={() => moveThru(idx, 1)} className="text-ink-soft hover:text-ink disabled:opacity-30" title="Move later" aria-label={`Move ${u.name} later`}><ArrowDown size={14} /></button>
-                        <button type="button" onClick={() => setThruUsers(thruUsers.filter((_, i) => i !== idx))} className="text-ink-soft hover:text-ink" title="Remove" aria-label={`Remove ${u.name}`}>A-</button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <p className="mt-1 text-xs text-ink-soft">Use the arrows to set who sees it first, next, and last. Approvers must forward in this order before recipients receive the memo.</p>
-              </div>
-              
-              <div>
-                <label className="mb-1 block text-sm font-bold">TO (final recipients)</label>
-                <UserPicker value={recipients} onChange={setRecipients} placeholder="Search staff by name or number..." />
-                {recipients.length === 0 && (
-                  <p className="mt-1 text-xs text-ink-soft">Add at least one recipient to send this memo.</p>
-                )}
-              </div>
-            </>
-          )}
+          <p className="text-xs text-ink-soft">Choose approvers and final recipients once, when you send the draft.</p>
           {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-          <button className="btn btn-primary w-full" disabled={busy || !f.subject.trim() || (mode === 'template' ? !f.to.trim() : !file) || (routing === 'peer' && recipients.length === 0)}>{busy ? 'Creating…' : 'Create draft and annotate'}</button>
+          <button className="btn btn-primary w-full" disabled={busy || !f.subject.trim() || (mode === 'template' ? !f.to.trim() || !f.signature_unit : !file)}>{busy ? 'Creating…' : 'Create draft and annotate'}</button>
         </div>
 
         {mode === 'template' && (

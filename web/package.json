@@ -9,7 +9,6 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "dev:api": "vite --mode api",
-    "build:demo": "tsc --noEmit && vite build --mode demo",
     "test": "vitest run"
   },
   "dependencies": {

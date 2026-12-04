@@ -124,6 +124,27 @@ class TemplateMemoTest extends TestCase
         $response->assertStatus(422);
     }
 
+    public function test_account_without_unit_can_choose_a_signature_unit(): void
+    {
+        Sanctum::actingAs($this->noUnitUser);
+        $unit = Unit::firstOrFail();
+
+        $response = $this->postJson('/api/v1/memos', [
+            'kind' => 'template',
+            'subject' => 'Test memo',
+            'routing_type' => 'peer',
+            'template' => [
+                'to' => 'The Deputy Director, MIS',
+                'date' => '2026-06-25',
+                'signature_unit_id' => $unit->id,
+                'body' => 'I am writing to request access.',
+            ],
+        ]);
+
+        $response->assertCreated();
+        $this->assertSame($unit->name, $this->getJson('/api/v1/memos/' . $response->json('id'))->json('document.template.signature.unit'));
+    }
+
     public function test_requires_to_and_valid_date(): void
     {
         Sanctum::actingAs($this->author);
@@ -294,6 +315,7 @@ class TemplateMemoTest extends TestCase
         $sentRes = $this->getJson('/api/v1/memos?box=sent')->assertOk();
         $this->assertCount(1, $sentRes->json('data'));
         $this->assertEquals($draftId, $sentRes->json('data.0.id'));
+        $this->assertNotNull($sentRes->json('data.0.sent_at'));
 
         // 3. Switch to recipient -> Check inbox
         Sanctum::actingAs($this->recipient);
@@ -302,6 +324,7 @@ class TemplateMemoTest extends TestCase
         $this->assertEquals($draftId, $inboxRes->json('data.0.id'));
         $this->assertTrue($inboxRes->json('data.0.unread'));
         $this->assertEquals('Ada Okafor', $inboxRes->json('data.0.author.name'));
+        $this->assertNotNull($inboxRes->json('data.0.received_at'));
 
         // Recipient views the memo -> marks as read
         $this->getJson("/api/v1/memos/{$draftId}")->assertOk();

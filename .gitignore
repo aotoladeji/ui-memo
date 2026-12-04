@@ -3,4 +3,8 @@ dist
 vendor
 .env
 /api/storage/app
+api/storage/logs/*.log
+api/bootstrap/cache/*.php
 database.sqlite
+web/coverage
+.agents/tasks/

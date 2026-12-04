@@ -10,6 +10,7 @@ class ChainVisibility
     public function viewerRoute(Memo $memo, User $u, ?int $routeId = null): MemoRoute
     {
         $q = MemoRecipient::where(['memo_id' => $memo->id, 'user_id' => $u->id])
+            ->where(fn ($d) => $d->whereNotNull('delivered_at')->orWhere('recipient_type', 'author'))
             ->whereHas('route', fn ($route) => $route->where('memo_id', $memo->id));
         $row = $routeId !== null ? $q->where('route_id', $routeId)->firstOrFail() : $q->latest('id')->firstOrFail();
         return $row->route;

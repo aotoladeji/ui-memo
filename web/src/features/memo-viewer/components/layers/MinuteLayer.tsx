@@ -32,6 +32,7 @@ function MinuteText({ minute, width, height }: { minute: Minute; width: number; 
   const activeMinuteId = useEditor((s) => s.activeMinuteId);
   const setActiveMinute = useEditor((s) => s.setActiveMinute);
   const moveMinute = useEditor((s) => s.moveMinute);
+  const upsertMinute = useEditor((s) => s.upsertMinute);
   const deleteMinute = useEditor((s) => s.deleteMinute);
   const readOnly = useEditor((s) => s.readOnly);
   const minuteReplies = useEditorShallow((s) => s.minuteReplies?.[minute.id] ?? []);
@@ -43,9 +44,8 @@ function MinuteText({ minute, width, height }: { minute: Minute; width: number; 
   const drag = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   
   const [editingHeader, setEditingHeader] = useState(false);
-  const [editingFooter, setEditingFooter] = useState(false);
   const [headerText, setHeaderText] = useState('');
-  const [footerText, setFooterText] = useState('');
+  const [headerError, setHeaderError] = useState('');
 
   // Color coding based on classification
   const getTextColor = () => {
@@ -62,22 +62,21 @@ function MinuteText({ minute, width, height }: { minute: Minute; width: number; 
 
   const handleHeaderClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setHeaderText(''); // Receiver - currently no receiver field in minutes
+    if (!canDelete) return;
+    setHeaderError('');
+    setHeaderText(minute.addressed_to ?? '');
     setEditingHeader(true);
   };
 
-  const handleFooterClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setFooterText(author?.name || '');
-    setEditingFooter(true);
-  };
-
-  const saveHeader = () => {
-    setEditingHeader(false);
-  };
-
-  const saveFooter = () => {
-    setEditingFooter(false);
+  const saveHeader = async () => {
+    try {
+      const { data } = await api.patch<Minute>(`/minutes/${minute.id}`, { addressed_to: headerText.trim() || null, route_id: routeId });
+      upsertMinute(data);
+      setEditingHeader(false);
+      setHeaderError('');
+    } catch (e) {
+      setHeaderError(errorText(e));
+    }
   };
 
   const handleDelete = async (e: React.MouseEvent) => {
@@ -103,11 +102,11 @@ function MinuteText({ minute, width, height }: { minute: Minute; width: number; 
       }}
       role="button"
       tabIndex={0}
-      aria-label={`Minute by ${author?.name ?? 'Staff'}: ${minute.body}`}
+      aria-label={`Minute by ${author?.name ?? (minute.author_id === me.id ? me.name : 'Unknown user')}: ${minute.body}`}
       onPointerDown={(e) => { 
         e.stopPropagation();
         // Don't allow drag while editing
-        if (editingHeader || editingFooter) return;
+        if (editingHeader) return;
         // First click: activate the minute
         if (!isActive) {
           setActiveMinute(minute.id);
@@ -171,7 +170,8 @@ function MinuteText({ minute, width, height }: { minute: Minute; width: number; 
               value={headerText}
               onChange={(e) => setHeaderText(e.target.value)}
               onBlur={saveHeader}
-              onKeyDown={(e) => { if (e.key === 'Enter') saveHeader(); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+              maxLength={255}
               placeholder="Addressed to"
               autoFocus
               onClick={(e) => e.stopPropagation()}
@@ -180,10 +180,11 @@ function MinuteText({ minute, width, height }: { minute: Minute; width: number; 
             <div className="flex items-center gap-1">
               {minute.classification === 'executive' && <Lock size={10} className="text-amber-600" aria-label="Executive" />}
               <span className="text-[9px] font-semibold uppercase tracking-wide opacity-75 italic text-gray-500">
-                Addressed to
+                {minute.addressed_to || 'Addressed to'}
               </span>
             </div>
           )}
+          {headerError && <span role="alert" className="text-red-700">{headerError}</span>}
         </div>
 
         {/* Minute body */}
@@ -206,27 +207,11 @@ function MinuteText({ minute, width, height }: { minute: Minute; width: number; 
           </div>
         )}
 
-        {/* Footer: Author - Editable with single click */}
         <div 
-          className="mt-1 pt-1 border-t border-current/20 text-[9px] opacity-75 cursor-text" 
+          className="mt-1 pt-1 border-t border-current/20 text-[9px] opacity-75" 
           style={{ pointerEvents: 'auto' }}
-          onClick={handleFooterClick}
         >
-          {editingFooter ? (
-            <input
-              type="text"
-              className="w-full bg-white/90 px-1 text-[9px] border border-blue-500 rounded"
-              value={footerText}
-              onChange={(e) => setFooterText(e.target.value)}
-              onBlur={saveFooter}
-              onKeyDown={(e) => { if (e.key === 'Enter') saveFooter(); }}
-              placeholder="From"
-              autoFocus
-              onClick={(e) => e.stopPropagation()}
-            />
-          ) : (
-            <>From: {author?.name ?? <span className="text-gray-400 italic">Staff</span>}</>
-          )}
+          From: {author?.name ?? (minute.author_id === me.id ? me.name : 'Unknown user')}
         </div>
       </div>
     </div>
@@ -241,6 +226,7 @@ function MinuteComposer({ x, y, page, nx, ny }: { x: number; y: number; page: nu
   const setActiveMinute = useEditor((s) => s.setActiveMinute);
   const me = useAuth((s) => s.me)!;
   const [body, setBody] = useState('');
+  const [addressedTo, setAddressedTo] = useState('');
   const [classification, setClassification] = useState<'standard' | 'executive' | 'confidential'>('standard');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -258,6 +244,7 @@ function MinuteComposer({ x, y, page, nx, ny }: { x: number; y: number; page: nu
         x: nx, 
         y: ny, 
         body, 
+        addressed_to: addressedTo.trim() || null,
         classification,
         color,
         route_id: routeId 
@@ -278,6 +265,7 @@ function MinuteComposer({ x, y, page, nx, ny }: { x: number; y: number; page: nu
       style={{ left: Math.max(8, x), top: y + 8, minWidth: 320 }}
     >
       <div className="mb-2 text-xs font-semibold text-blue-700">Add Minute</div>
+      <input className="field mb-2 text-sm" placeholder="Addressed to" aria-label="Addressed to" maxLength={255} value={addressedTo} onChange={(e) => setAddressedTo(e.target.value)} />
       <textarea
         ref={textareaRef}
         autoFocus

@@ -2,6 +2,7 @@ import { MemoTemplate } from '@/shared/memoTemplate';
 import { StaffAutocomplete } from './StaffAutocomplete';
 import { TableBuilder } from './TableBuilder';
 import { useRef } from 'react';
+import { Bold, Italic, Strikethrough, Underline } from 'lucide-react';
 
 export type TemplateFields = Omit<Pick<MemoTemplate, 'to' | 'thru' | 'cc' | 'date' | 'office_line' | 'body'>, 'thru' | 'cc'> & { 
   subject: string;
@@ -10,12 +11,21 @@ export type TemplateFields = Omit<Pick<MemoTemplate, 'to' | 'thru' | 'cc' | 'dat
   signature_name: string;
   signature_title: string;
   signature_unit: string;
+  signature_unit_id: string;
   thru: string[];
   cc: string[];
 };
 
+interface UnitOption { id: number; name: string; department_id: number; department_name: string }
+
 /** The editable parts of the template. Department, logos, lines and the university name are fixed. */
-export function TemplateForm({ value, onChange }: { value: TemplateFields; onChange: (v: TemplateFields) => void }) {
+export function TemplateForm({ value, onChange, units, unitsLoading, unitsError }: {
+  value: TemplateFields;
+  onChange: (v: TemplateFields) => void;
+  units: UnitOption[];
+  unitsLoading: boolean;
+  unitsError: string | null;
+}) {
   const set = <K extends keyof TemplateFields>(k: K, v: TemplateFields[K]) => onChange({ ...value, [k]: v });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -39,6 +49,29 @@ export function TemplateForm({ value, onChange }: { value: TemplateFields; onCha
     }, 0);
   };
 
+  const applyFormat = (marker: string) => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const selected = value.body.slice(start, end);
+    const formatted = selected
+      ? selected.split('\n').map((line) => {
+          if (!line || line.startsWith('[TABLE:')) return line;
+          return `${marker}${line}${marker}`;
+        }).join('\n')
+      : `${marker}${marker}`;
+    const nextBody = value.body.slice(0, start) + formatted + value.body.slice(end);
+    set('body', nextBody);
+
+    setTimeout(() => {
+      textarea.focus();
+      const cursor = start + (selected ? formatted.length : marker.length);
+      textarea.setSelectionRange(cursor, cursor);
+    }, 0);
+  };
+
   return (
     <div className="space-y-4">
       <label className="block text-sm font-bold">Subject
@@ -53,14 +86,14 @@ export function TemplateForm({ value, onChange }: { value: TemplateFields; onCha
 
       <div className="grid gap-4 sm:grid-cols-2">
         <StaffAutocomplete
-          label="To"
+          label="Addressed to (printed on memo)"
           value={value.to}
           onChange={(v) => set('to', v)}
           placeholder="e.g. The Deputy Director, MIS"
           required
         />
         <div>
-          <label className="block text-sm font-bold mb-1">Thru (optional)</label>
+          <label className="block text-sm font-bold mb-1">Through line (printed on memo, optional)</label>
           <div className="space-y-2">
             {value.thru.map((thruItem, idx) => (
               <div key={idx} className="flex gap-2">
@@ -146,7 +179,13 @@ export function TemplateForm({ value, onChange }: { value: TemplateFields; onCha
       <div>
         <div className="mb-1 flex items-center justify-between">
           <label className="text-sm font-bold">Memo text</label>
-          <TableBuilder onInsert={insertTable} />
+          <div className="flex items-center gap-1">
+            <button type="button" className="btn btn-ghost px-2" aria-label="Bold" title="Bold" onMouseDown={(e) => e.preventDefault()} onClick={() => applyFormat('**')}><Bold size={16} /></button>
+            <button type="button" className="btn btn-ghost px-2" aria-label="Italic" title="Italic" onMouseDown={(e) => e.preventDefault()} onClick={() => applyFormat('*')}><Italic size={16} /></button>
+            <button type="button" className="btn btn-ghost px-2" aria-label="Underline" title="Underline" onMouseDown={(e) => e.preventDefault()} onClick={() => applyFormat('__')}><Underline size={16} /></button>
+            <button type="button" className="btn btn-ghost px-2" aria-label="Strikethrough" title="Strikethrough" onMouseDown={(e) => e.preventDefault()} onClick={() => applyFormat('~~')}><Strikethrough size={16} /></button>
+            <TableBuilder onInsert={insertTable} />
+          </div>
         </div>
         <textarea 
           ref={textareaRef}
@@ -164,8 +203,23 @@ export function TemplateForm({ value, onChange }: { value: TemplateFields; onCha
           <input className="field mt-1" value={value.signature_name} readOnly disabled title="Auto-filled from your profile" /></label>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm font-bold">Unit
-            <input className="field mt-1" value={value.signature_unit} readOnly disabled title="Auto-filled from your profile" /></label>
+            <select
+              className="field mt-1"
+              value={value.signature_unit_id}
+              onChange={(e) => {
+                const unitId = e.target.value;
+                const unit = units.find((item) => item.id === Number(unitId));
+                onChange({ ...value, signature_unit_id: unitId, signature_unit: unit?.name ?? '' });
+              }}
+              disabled={unitsLoading || !!unitsError}
+              required
+            >
+              <option value="">{unitsLoading ? 'Loading units…' : 'Select a unit'}</option>
+              {units.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+            </select>
+          </label>
         </div>
+        {unitsError && <p role="alert" className="text-sm text-red-700">Could not load units: {unitsError}</p>}
       </fieldset>
       
       <p className="text-xs text-ink-soft">Department, logos, the university heading and the dividing lines are filled in automatically.</p>

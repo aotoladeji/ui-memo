@@ -6,9 +6,48 @@ import {
   UNIVERSITY,
 } from "@/shared/memoTemplate";
 import { useDepartmentLogo } from "@/shared/useDepartmentLogo";
+import type { ReactNode } from 'react';
 
 const SERIF = "'Times New Roman', Times, serif";
 const SANS = "Calibri, 'Segoe UI', Arial, sans-serif";
+const INLINE_MARKERS = ['**', '__', '~~', '*'] as const;
+const INLINE_TAGS = { '**': 'strong', '__': 'u', '~~': 's', '*': 'em' } as const;
+
+function renderInline(text: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+
+  while (cursor < text.length) {
+    let start = -1;
+    let marker: typeof INLINE_MARKERS[number] | null = null;
+    for (const candidate of INLINE_MARKERS) {
+      const index = text.indexOf(candidate, cursor);
+      if (index !== -1 && (start === -1 || index < start || (index === start && candidate.length > marker!.length))) {
+        start = index;
+        marker = candidate;
+      }
+    }
+
+    if (start === -1 || !marker) {
+      parts.push(text.slice(cursor));
+      break;
+    }
+
+    const end = text.indexOf(marker, start + marker.length);
+    if (end === -1 || end === start + marker.length) {
+      parts.push(text.slice(cursor, start + marker.length));
+      cursor = start + marker.length;
+      continue;
+    }
+
+    parts.push(text.slice(cursor, start));
+    const Tag = INLINE_TAGS[marker];
+    parts.push(<Tag key={`${start}-${marker}`}>{renderInline(text.slice(start + marker.length, end))}</Tag>);
+    cursor = end + marker.length;
+  }
+
+  return parts;
+}
 
 const DEFAULT_CONFIG = {
   university_name: 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA',
@@ -425,7 +464,7 @@ export function TemplateSheet({
             // Regular paragraph
             return (
               <p key={i} style={{ margin: "0 0 10px" }}>
-                {paragraph}
+                {renderInline(paragraph)}
               </p>
             );
           })}

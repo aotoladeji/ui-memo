@@ -8,7 +8,12 @@ import type { ForwardPayload, Note, UserLite } from '@/shared/types';
 import { NoteVisibilityList } from './NoteVisibilityList';
 import { VisibilityFilter } from './VisibilityFilter';
 
-export interface ForwardModalProps { open: boolean; onClose: () => void; onForwarded: (forwardId: number) => void }
+export interface ForwardModalProps {
+  open: boolean;
+  onClose: () => void;
+  onForwarded: (forwardId: number) => void;
+  mode?: 'forward' | 'thru';
+}
 
 interface RecipientPreview {
   recipient_id: number;
@@ -29,13 +34,16 @@ interface Preview {
   recipients?: RecipientPreview[];
 }
 
-export function ForwardModal({ open, onClose, onForwarded }: ForwardModalProps) {
+export function ForwardModal({ open, onClose, onForwarded, mode = 'forward' }: ForwardModalProps) {
   const me = useAuth((s) => s.me)!;
   const memoId = useEditor((s) => s.memoId);
   const routeId = useEditor((s) => s.routeId);
   const authors = useEditor((s) => s.authors);
   const notes = useEditor((s) => s.notes);
   const replies = useEditor((s) => s.replies);
+  const minutes = useEditor((s) => s.minutes);
+  const minuteList = useMemo(() => Object.values(minutes).sort((a, b) => a.page_number - b.page_number), [minutes]);
+  const [minuteOverrides, setMinuteOverrides] = useState<Record<number, 'include' | 'exclude'>>({});
   const annCount = useEditor((s) => Object.keys(s.annotations).length);
   const noteList = useMemo(() => Object.values(notes).sort((a, b) => a.page_number - b.page_number), [notes]);
   const replyCounts = useMemo(() => Object.fromEntries(Object.entries(replies).map(([k, v]) => [Number(k), v.length])), [replies]);
@@ -53,25 +61,40 @@ export function ForwardModal({ open, onClose, onForwarded }: ForwardModalProps) 
 
   const toggle = (id: number, show: boolean) => { setPreview(null); setOverrides((o) => ({ ...o, [id]: show ? 'include' : 'exclude' })); };
 
-  const payload = (): ForwardPayload => ({
-    recipient_ids: to.map((u) => u.id), message: message || undefined, include_annotations: includeAnn, note_mode: noteMode,
-    hidden_classifications: hideExec && noteMode === 'all' ? ['executive'] : [],
-    rules: Object.entries(overrides).map(([id, effect]) => ({ target_type: 'sticky_note' as const, target_id: Number(id), effect })),
+  const visibilityPayload = () => ({
+    message: message || undefined, include_annotations: includeAnn, note_mode: noteMode,
+    hidden_classifications: hideExec && noteMode === 'all' ? ['executive' as const] : [],
+    rules: [
+      ...Object.entries(overrides).map(([id, effect]) => ({ target_type: 'sticky_note' as const, target_id: Number(id), effect })),
+      ...Object.entries(minuteOverrides).map(([id, effect]) => ({ target_type: 'minute' as const, target_id: Number(id), effect })),
+    ],
   });
+  const payload = (): ForwardPayload => ({ ...visibilityPayload(), recipient_ids: to.map((u) => u.id) });
 
   const run = async (kind: 'preview' | 'send') => {
     setBusy(true); setErr('');
     try {
-      const body = { ...payload(), from_route_id: routeId };
-      if (kind === 'preview') setPreview((await api.post<Preview>(`/memos/${memoId}/forward-preview`, body)).data);
-      else { const { data } = await api.post(`/memos/${memoId}/forward`, body); onForwarded(data.forward_id); onClose(); }
+      const body = { ...(mode === 'thru' ? visibilityPayload() : payload()), from_route_id: routeId };
+      const endpoint = mode === 'thru' ? 'forward-thru' : 'forward';
+      if (kind === 'preview') {
+        const previewEndpoint = mode === 'thru' ? 'forward-thru-preview' : 'forward-preview';
+        setPreview((await api.post<Preview>(`/memos/${memoId}/${previewEndpoint}`, body)).data);
+      } else {
+        const { data } = await api.post(`/memos/${memoId}/${endpoint}`, body);
+        onForwarded(mode === 'thru' ? data.data.route_id : data.forward_id);
+        onClose();
+      }
     } catch (e) { setErr(errorText(e)); } finally { setBusy(false); }
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title="Forward memo" wide>
+    <Dialog open={open} onClose={onClose} title={mode === 'thru' ? 'Forward to next approver' : 'Forward memo'} wide>
       <div className="space-y-5">
-        <section><h3 className="mb-2 text-sm font-bold">To</h3><UserPicker value={to} onChange={(v) => { setTo(v); setPreview(null); }} /></section>
+        {mode === 'thru' ? (
+          <p className="text-sm text-ink-soft">This forwards the memo to the next person in the THRU chain, or to the final recipients if you are last.</p>
+        ) : (
+          <section><h3 className="mb-2 text-sm font-bold">To</h3><UserPicker value={to} onChange={(v) => { setTo(v); setPreview(null); }} /></section>
+        )}
         <section><label className="text-sm font-bold" htmlFor="fwd-msg">Message</label>
           <textarea id="fwd-msg" className="field mt-1 h-16 resize-none" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Optional instruction for the recipient" /></section>
 
@@ -82,6 +105,23 @@ export function ForwardModal({ open, onClose, onForwarded }: ForwardModalProps) 
           <h3 className="mb-2 text-sm font-bold">Choose note by note</h3>
           <NoteVisibilityList notes={noteList} authors={authors} replyCounts={replyCounts} isVisible={isVisible} onToggle={toggle} />
         </section>
+
+        {minuteList.length > 0 && (
+          <section>
+            <h3 className="mb-2 text-sm font-bold">Choose minute by minute</h3>
+            <ul className="max-h-48 space-y-2 overflow-y-auto" aria-label="Minute visibility">
+              {minuteList.map((m) => {
+                const show = minuteOverrides[m.id] ? minuteOverrides[m.id] === 'include' : !(hideExec && m.classification === 'executive');
+                return (
+                  <li key={m.id} className="flex items-start gap-3 rounded-lg border border-surface-line p-3 text-sm">
+                    <input type="checkbox" className="mt-1" checked={show} aria-label={`Show minute by ${authors[m.author_id]?.name ?? 'author'} to recipient`} onChange={(e) => { setPreview(null); setMinuteOverrides((o) => ({ ...o, [m.id]: e.target.checked ? 'include' : 'exclude' })); }} />
+                    <div className="min-w-0 flex-1"><p className="font-bold">{authors[m.author_id]?.name ?? 'Unknown user'}{m.addressed_to ? `  to ${m.addressed_to}` : ''}</p><p className="truncate">{m.body}</p></div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         <p className="rounded-lg bg-brand-50 p-3 text-sm">Hidden items stay in the permanent record. The recipient, and anyone they forward to, will not see them.</p>
         {preview && (() => {
@@ -105,8 +145,8 @@ export function ForwardModal({ open, onClose, onForwarded }: ForwardModalProps) 
         })()}
         {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
         <div className="flex justify-end gap-2">
-          <button className="btn btn-ghost" disabled={!to.length || busy} onClick={() => run('preview')}>Preview as recipient</button>
-          <button className="btn btn-primary" disabled={!to.length || busy} onClick={() => run('send')}>{busy ? 'Working…' : 'Forward'}</button>
+          <button className="btn btn-ghost" disabled={(mode === 'forward' && !to.length) || busy} onClick={() => run('preview')}>Preview as recipient</button>
+          <button className="btn btn-primary" disabled={(mode === 'forward' && !to.length) || busy} onClick={() => run('send')}>{busy ? 'Working…' : mode === 'thru' ? 'Forward to next' : 'Forward'}</button>
         </div>
       </div>
     </Dialog>

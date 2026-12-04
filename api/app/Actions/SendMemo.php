@@ -17,6 +17,11 @@ class SendMemo
     {
         $recipientIds = array_values(array_unique(array_map('intval', $recipientIds)));
         $thruUserIds = array_values(array_unique(array_map('intval', $thruUserIds)));
+        abort_if(
+            array_intersect($recipientIds, $thruUserIds),
+            422,
+            'A person cannot be both an approval-chain recipient and a final recipient.'
+        );
 
         $outboxRow = DB::transaction(function () use ($memo, $u, $recipientIds, $thruUserIds) {
             $locked = Memo::whereKey($memo->id)->lockForUpdate()->firstOrFail();

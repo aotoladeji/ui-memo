@@ -11,7 +11,7 @@ import { loadCustomPresets, loadSelectedPreset, makePresetId, saveCustomPresets,
 import { BLANK_TEMPLATE_CONFIG, resolveTemplateConfig } from '@/shared/templatePresetConfig';
 import { useDepartmentLogo } from '@/shared/useDepartmentLogo';
 
-interface Row { id: number; ref_no: string; subject: string; priority: string; status: string; unread?: boolean; awaiting_thru_forward?: boolean; template_preset?: { mode?: string; custom_name?: string } | null; preview?: any; author: { name: string; department?: string | null } }
+interface Row { id: number; ref_no: string; subject: string; priority: string; status: string; sent_at?: string | null; received_at?: string | null; unread?: boolean; awaiting_thru_forward?: boolean; delivery_report?: { user_id: number; name: string | null; delivered_at: string | null; read_at: string | null }[] | null; template_preset?: { mode?: string; custom_name?: string } | null; preview?: any; author: { name: string; department?: string | null } }
 interface PaginationMeta { current_page: number; last_page: number; per_page: number; total: number; from: number | null; to: number | null }
 interface PaginatedMemos { data: Row[]; meta?: PaginationMeta }
 export type Box = 'inbox' | 'sent' | 'drafts';
@@ -45,6 +45,13 @@ function categorizeRow(row: Row): Category {
   if (dept.includes('hod') || dept.includes('head of department')) return 'hod';
   if (dept.includes('unit') || dept.includes('centre') || dept.includes('division')) return 'units';
   return 'other';
+}
+
+function formatMemoTimestamp(value?: string | null): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
 
@@ -443,28 +450,43 @@ export default function MemoListPage({ box }: { box: Box }) {
         <p className="card p-8 text-center text-ink-soft">{activeCategory === 'all' ? COPY[box].empty : `No memos in this category.`}</p>
       ) : (
         <ul className="space-y-2">
-          {filteredData?.map((m) => (
-            <li key={m.id}><Link to={`/memos/${m.id}`} className="card flex items-center justify-between gap-4 p-4 hover:border-brand-400">
-              <span className="flex min-w-0 items-center gap-3">
-                {box === 'drafts' && m.preview && (
-                  <span className="hidden shrink-0 overflow-hidden rounded border border-surface-line sm:block">
-                    <TemplateSheet t={{ v:1, department_id: m.preview.department_id ?? null, department_name: m.preview.department_name || '', office_line: m.preview.office_line || '', from_name: m.preview.from_name || '', from_staff_no: m.preview.from_staff_no || '', to: m.preview.to || '', thru: m.preview.thru || [], cc: m.preview.cc || [], date: m.preview.date || '', subject: m.subject, body: m.preview.body || '', signature: m.preview.signature || { name: m.author.name, title: '', unit: '' }, reference_number: m.preview.reference_number, template_config: m.preview.template_config } as MemoTemplate} page={1} width={96} />
-                  </span>
-                )}
-                <span className="min-w-0">
-                  <span className={`block truncate ${m.unread ? 'font-bold' : ''}`}>{m.unread && <span className="mr-2 inline-block h-2 w-2 rounded-full bg-brand-600 align-middle" aria-label="Unread" />}{m.subject}</span>
-                  <span className="text-sm text-ink-soft">{m.author.name} · {m.ref_no}</span>
-                  {box === 'drafts' && m.template_preset?.mode && (
-                    <span className="mt-1 block text-xs text-ink-soft">Format: {m.template_preset.mode === 'custom' ? (m.template_preset.custom_name || 'Customised') : m.template_preset.mode === 'blank' ? 'Blank' : 'Default'}</span>
+          {filteredData?.map((m) => {
+            const timestamp = formatMemoTimestamp(box === 'inbox' ? m.received_at : m.sent_at);
+            return (
+              <li key={m.id}><Link to={`/memos/${m.id}`} className="card flex items-center justify-between gap-4 p-4 hover:border-brand-400">
+                <span className="flex min-w-0 items-center gap-3">
+                  {box === 'drafts' && m.preview && (
+                    <span className="hidden shrink-0 overflow-hidden rounded border border-surface-line sm:block">
+                      <TemplateSheet t={{ v:1, department_id: m.preview.department_id ?? null, department_name: m.preview.department_name || '', office_line: m.preview.office_line || '', from_name: m.preview.from_name || '', from_staff_no: m.preview.from_staff_no || '', to: m.preview.to || '', thru: m.preview.thru || [], cc: m.preview.cc || [], date: m.preview.date || '', subject: m.subject, body: m.preview.body || '', signature: m.preview.signature || { name: m.author.name, title: '', unit: '' }, reference_number: m.preview.reference_number, template_config: m.preview.template_config } as MemoTemplate} page={1} width={96} />
+                    </span>
                   )}
+                  <span className="min-w-0">
+                    <span className={`block truncate ${m.unread ? 'font-bold' : ''}`}>{m.unread && <span className="mr-2 inline-block h-2 w-2 rounded-full bg-brand-600 align-middle" aria-label="Unread" />}{m.subject}</span>
+                    <span className="text-sm text-ink-soft">{m.author.name} · {m.ref_no}</span>
+                    {box !== 'drafts' && timestamp && (
+                      <span className="mt-1 block text-xs text-ink-soft">
+                        {box === 'inbox' ? 'Received' : 'Sent'}: {timestamp}
+                      </span>
+                    )}
+                    {box === 'sent' && (
+                      <span className="mt-1 block text-xs text-ink-soft">
+                        {m.delivery_report?.length
+                          ? m.delivery_report.map((recipient) => `${recipient.name || 'Unknown user'}: ${recipient.read_at ? 'Read' : recipient.delivered_at ? 'Delivered' : 'Awaiting delivery'}`).join(' · ')
+                          : 'Delivery report not yet available'}
+                      </span>
+                    )}
+                    {box === 'drafts' && m.template_preset?.mode && (
+                      <span className="mt-1 block text-xs text-ink-soft">Format: {m.template_preset.mode === 'custom' ? (m.template_preset.custom_name || 'Customised') : m.template_preset.mode === 'blank' ? 'Blank' : 'Default'}</span>
+                    )}
+                  </span>
                 </span>
-              </span>
-              <span className="flex items-center gap-2">
-                {m.awaiting_thru_forward && <span className="rounded-full bg-orange-500 px-3 py-0.5 text-xs font-bold text-white">Awaiting Your Forward</span>}
-                {m.priority === 'urgent' && <span className="rounded-full bg-brand-600 px-3 py-0.5 text-xs font-bold text-white">Urgent</span>}
-              </span>
-            </Link></li>
-          ))}
+                <span className="flex items-center gap-2">
+                  {m.awaiting_thru_forward && <span className="rounded-full bg-orange-500 px-3 py-0.5 text-xs font-bold text-white">Awaiting Your Forward</span>}
+                  {m.priority === 'urgent' && <span className="rounded-full bg-brand-600 px-3 py-0.5 text-xs font-bold text-white">Urgent</span>}
+                </span>
+              </Link></li>
+            );
+          })}
         </ul>
       )}
 

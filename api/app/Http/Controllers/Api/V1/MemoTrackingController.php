@@ -4,12 +4,27 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\ForwardToNextInChain;
 use App\Http\Controllers\Controller;
-use App\Models\{Memo, MemoRecipient, User};
+use App\Models\{Memo, MemoRecipient, MemoRoute, User};
+use App\Services\ChainVisibility;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class MemoTrackingController extends Controller
 {
+    private const THRU_FORWARD_RULES = [
+        'message' => 'nullable|string|max:2000',
+        'include_annotations' => 'required|boolean',
+        'note_mode' => 'required|in:all,none',
+        'hidden_classifications' => 'array',
+        'hidden_classifications.*' => 'in:executive,confidential',
+        'rules' => 'array|max:500',
+        'rules.*.target_type' => 'required|in:sticky_note,annotation,minute',
+        'rules.*.target_id' => 'required|integer',
+        'rules.*.effect' => 'required|in:include,exclude',
+        'from_route_id' => 'nullable|integer|min:1',
+    ];
+
     public function show(Request $request, Memo $memo): JsonResponse
     {
         $user = $request->user();
@@ -18,6 +33,7 @@ class MemoTrackingController extends Controller
         $isAuthor = $memo->created_by === $user->id;
         $isRecipient = MemoRecipient::where('memo_id', $memo->id)
             ->where('user_id', $user->id)
+            ->whereNotNull('delivered_at')
             ->exists();
 
         abort_unless($isAuthor || $isRecipient, 403, 'You do not have access to this memo.');
@@ -87,12 +103,64 @@ class MemoTrackingController extends Controller
     public function forwardThru(Request $request, Memo $memo, ForwardToNextInChain $action): JsonResponse
     {
         $user = $request->user();
-        $result = $action->handle($user, $memo);
+        $result = $action->handle($user, $memo, $request->validate(self::THRU_FORWARD_RULES));
 
         return response()->json([
             'message' => 'Memo forwarded successfully in THRU chain.',
             'data' => $result,
         ]);
+    }
+
+    public function previewForwardThru(
+        Request $request,
+        Memo $memo,
+        ForwardToNextInChain $action,
+        ChainVisibility $visibility
+    ): JsonResponse {
+        $input = $request->validate(self::THRU_FORWARD_RULES);
+        DB::beginTransaction();
+        try {
+            $result = $action->handle($request->user(), $memo, $input);
+            $route = MemoRoute::findOrFail($result['route_id']);
+            $recipientIds = $result['recipient_ids'];
+            $users = User::whereIn('id', $recipientIds)->get(['id', 'name'])->keyBy('id');
+            $previews = [];
+
+            foreach ($recipientIds as $recipientId) {
+                $visible = $visibility->viewAt($memo, $route->path, $recipientId);
+                $previews[] = [
+                    'recipient_id' => $recipientId,
+                    'recipient' => [
+                        'id' => $recipientId,
+                        'name' => $users->get($recipientId)?->name ?? '',
+                    ],
+                    'notes' => $visible['notes']->map->only('id', 'page_number', 'x', 'y', 'body', 'addressed_to', 'classification', 'author_id')->values()->all(),
+                    'annotations' => $visible['annotations']->map->only('id', 'page_number', 'tool', 'geometry', 'style')->values()->all(),
+                    'replies' => $visible['replies']->map->only('id', 'note_id', 'body', 'author_id')->values()->all(),
+                    'minutes' => $visible['minutes']->map->only('id', 'page_number', 'x', 'y', 'body', 'addressed_to', 'classification', 'author_id')->values()->all(),
+                    'minute_replies' => $visible['minute_replies']->map->only('id', 'minute_id', 'body', 'author_id')->values()->all(),
+                ];
+            }
+
+            $first = $previews[0] ?? [
+                'notes' => [],
+                'annotations' => [],
+                'replies' => [],
+                'minutes' => [],
+                'minute_replies' => [],
+            ];
+
+            return response()->json([
+                'notes' => $first['notes'],
+                'annotations' => $first['annotations'],
+                'replies' => $first['replies'],
+                'minutes' => $first['minutes'],
+                'minute_replies' => $first['minute_replies'],
+                'recipients' => $previews,
+            ]);
+        } finally {
+            DB::rollBack();
+        }
     }
 
     private function getThruStatus(MemoRecipient $recipient, bool $isCurrent, Memo $memo): string

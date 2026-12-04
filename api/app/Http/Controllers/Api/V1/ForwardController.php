@@ -50,10 +50,10 @@ class ForwardController extends Controller
                         'id' => $recipientId,
                         'name' => $recipientUser?->name ?? '',
                     ],
-                    'notes' => $v['notes']->map->only('id', 'page_number', 'x', 'y', 'body', 'classification', 'author_id')->values()->all(),
+                    'notes' => $v['notes']->map->only('id', 'page_number', 'x', 'y', 'body', 'addressed_to', 'classification', 'author_id')->values()->all(),
                     'annotations' => $v['annotations']->map->only('id', 'page_number', 'tool', 'geometry', 'style')->values()->all(),
                     'replies' => $v['replies']->map->only('id', 'note_id', 'body', 'author_id')->values()->all(),
-                    'minutes' => $v['minutes']->map->only('id', 'page_number', 'x', 'y', 'body', 'classification', 'author_id')->values()->all(),
+                    'minutes' => $v['minutes']->map->only('id', 'page_number', 'x', 'y', 'body', 'addressed_to', 'classification', 'author_id')->values()->all(),
                     'minute_replies' => $v['minute_replies']->map->only('id', 'minute_id', 'body', 'author_id')->values()->all(),
                 ];
             }

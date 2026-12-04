@@ -80,7 +80,7 @@ export function formatDate(iso: string): string {
 
 // Layout capacity (in body lines) used to split text across A4 pages. Conservative on purpose.
 const CHARS_PER_LINE = 82, FIRST_PAGE_LINES = 22, NEXT_PAGE_LINES = 36, SIGNATURE_LINES = 7;
-const linesOf = (t: string) => Math.max(1, Math.ceil(t.length / CHARS_PER_LINE)) + 1;   // +1 = gap after paragraph
+const linesOf = (t: string) => Math.max(1, Math.ceil(t.replace(/\*\*|__|~~|\*/g, '').length / CHARS_PER_LINE)) + 1;   // +1 = gap after paragraph
 
 /** Splits the body into pages of paragraphs. Used for both rendering and the stored page_count. */
 export function paginate(body: string): string[][] {

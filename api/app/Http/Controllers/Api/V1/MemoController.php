@@ -4,9 +4,10 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\{InitiateMemo, SendMemo};
 use App\Http\Controllers\Controller;
-use App\Models\{AuditLog, Memo, MemoDocument, MemoRecipient, Minute, MinuteReply, User};
+use App\Models\{AuditLog, Memo, MemoDocument, MemoRecipient, MemoRoute, Minute, MinuteReply, Unit, User};
 use App\Services\{ChainVisibility, RoutingGuard};
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 
 class MemoController extends Controller
@@ -32,8 +33,11 @@ class MemoController extends Controller
 
         match ($box) {
             'drafts' => $q->where('status', 'draft')->where('created_by', $user->id),
-            'sent'   => $q->where('status', '!=', 'draft')->where('created_by', $user->id),
-            default  => $q->where('status', '!=', 'draft')->where('created_by', '!=', $user->id),
+            'sent'   => $q->where('status', '!=', 'draft')->where(function ($query) use ($user) {
+                $query->where('created_by', $user->id)
+                    ->orWhereHas('routes', fn ($route) => $route->where('kind', 'forward')->where('from_user_id', $user->id));
+            }),
+            default  => $this->inboxQuery($q, $user),
         };
 
         $paginator = $q->paginate($perPage);
@@ -44,6 +48,9 @@ class MemoController extends Controller
             ? collect()
             : MemoRecipient::whereIn('memo_id', $memoIds)
                 ->where('user_id', $user->id)
+                ->whereIn('recipient_type', ['to', 'thru'])
+                ->whereNotNull('delivered_at')
+                ->whereRaw('memo_recipients.id = (SELECT MAX(latest.id) FROM memo_recipients AS latest WHERE latest.memo_id = memo_recipients.memo_id AND latest.user_id = memo_recipients.user_id AND latest.recipient_type IN (?, ?) AND latest.delivered_at IS NOT NULL)', ['to', 'thru'])
                 ->whereNull('read_at')
                 ->pluck('memo_id')
                 ->flip();
@@ -59,21 +66,101 @@ class MemoController extends Controller
                 ->pluck('memo_id')
                 ->flip();
 
-        $data = $memos->map(function ($m) use ($user, $unreadMemoIds, $thruPendingMemoIds) {
+        $receivedAtByMemo = $memoIds->isEmpty()
+            ? collect()
+            : MemoRecipient::whereIn('memo_id', $memoIds)
+                ->where('user_id', $user->id)
+                ->whereNotNull('delivered_at')
+                ->selectRaw('memo_id, MAX(delivered_at) as received_at')
+                ->groupBy('memo_id')
+                ->pluck('received_at', 'memo_id')
+                ->map(fn ($receivedAt) => $receivedAt ? Carbon::parse($receivedAt)->toISOString() : null);
+
+        $sentRoutes = $box !== 'sent' || $memoIds->isEmpty()
+            ? collect()
+            : MemoRoute::whereIn('memo_id', $memoIds)
+                ->where('from_user_id', $user->id)
+                ->whereIn('kind', ['origin', 'forward'])
+                ->orderByDesc('id')
+                ->get(['id', 'memo_id', 'kind', 'created_at'])
+                ->unique('memo_id')
+                ->keyBy('memo_id');
+        $sentRecipients = $sentRoutes->isEmpty()
+            ? collect()
+            : MemoRecipient::whereIn('route_id', $sentRoutes->pluck('id'))
+                ->whereIn('recipient_type', ['to', 'thru'])
+                ->with('user:id,name')
+                ->orderBy('id')
+                ->get()
+                ->groupBy('route_id');
+
+        $sentThruMemos = $memos->filter(fn ($memo) => !empty($memo->thru_chain) && $sentRoutes->get($memo->id)?->kind === 'origin');
+        $chainRecipients = $sentThruMemos->isEmpty()
+            ? collect()
+            : MemoRecipient::whereIn('memo_id', $sentThruMemos->pluck('id'))
+                ->where('recipient_type', 'thru')
+                ->with('user:id,name')
+                ->orderBy('recipient_order')
+                ->get()
+                ->groupBy('memo_id');
+        $lastThruRecipients = $sentThruMemos->map(function ($memo) use ($chainRecipients) {
+            return $chainRecipients->get($memo->id, collect())
+                ->first(fn ($recipient) => $recipient->recipient_order === count($memo->thru_chain) - 1 && $recipient->forwarded_at);
+        })->filter();
+        $finalRoutes = $lastThruRecipients->isEmpty()
+            ? collect()
+            : MemoRoute::whereIn('parent_route_id', $lastThruRecipients->pluck('route_id'))
+                ->where('kind', 'forward')
+                ->orderBy('id')
+                ->get()
+                ->filter(fn ($route) => $lastThruRecipients->contains(fn ($recipient) =>
+                    $recipient->memo_id === $route->memo_id
+                    && $recipient->route_id === $route->parent_route_id
+                    && $recipient->user_id === $route->from_user_id))
+                ->unique('memo_id')
+                ->keyBy('memo_id');
+        $finalRecipients = $finalRoutes->isEmpty()
+            ? collect()
+            : MemoRecipient::whereIn('route_id', $finalRoutes->pluck('id'))
+                ->where('recipient_type', 'to')
+                ->with('user:id,name')
+                ->orderBy('id')
+                ->get()
+                ->groupBy('route_id');
+
+        $data = $memos->map(function ($m) use ($user, $box, $unreadMemoIds, $thruPendingMemoIds, $receivedAtByMemo, $sentRoutes, $sentRecipients, $chainRecipients, $finalRoutes, $finalRecipients) {
             $author = $m->author;
             $dept = $author?->unit?->department?->name ?? $author?->unit?->name ?? '';
-            $unread = $m->created_by !== $user->id && isset($unreadMemoIds[$m->id]);
+            $unread = isset($unreadMemoIds[$m->id]);
             $awaitingThruForward = isset($thruPendingMemoIds[$m->id]);
 
             $doc = $m->document;
             $tpl = $doc?->kind === 'template' ? ($doc->template_data ?? null) : null;
+            $sentRoute = $sentRoutes->get($m->id);
+            $reportRecipients = $sentRoute ? $sentRecipients->get($sentRoute->id, collect()) : collect();
+            if ($sentRoute?->kind === 'origin' && !empty($m->thru_chain)) {
+                $finalRoute = $finalRoutes->get($m->id);
+                $toRecipients = $finalRoute
+                    ? $finalRecipients->get($finalRoute->id, collect())
+                    : $reportRecipients->where('recipient_type', 'to');
+                $reportRecipients = $chainRecipients->get($m->id, collect())->concat($toRecipients);
+            }
             return [
                 'id' => $m->id,
                 'ref_no' => $m->ref_no,
                 'subject' => $m->subject,
                 'priority' => $m->priority,
                 'status' => $m->status,
-                'sent_at' => $m->sent_at,
+                'sent_at' => $sentRoute?->kind === 'forward' ? $sentRoute->created_at : $m->sent_at,
+                'delivery_report' => $box === 'sent' && $sentRoute
+                    ? $reportRecipients->map(fn ($recipient) => [
+                        'user_id' => $recipient->user_id,
+                        'name' => $recipient->user?->name,
+                        'delivered_at' => $recipient->delivered_at,
+                        'read_at' => $recipient->read_at,
+                    ])->values()
+                    : null,
+                'received_at' => $receivedAtByMemo[$m->id] ?? null,
                 'unread' => $unread,
                 'awaiting_thru_forward' => $awaitingThruForward,
                 'template_preset' => $tpl['template_preset'] ?? null,
@@ -119,13 +206,35 @@ class MemoController extends Controller
         ]);
     }
 
+    private function inboxQuery($query, User $user)
+    {
+        return $query->where('status', '!=', 'draft')
+            ->whereHas('recipients', fn ($recipient) => $recipient
+                ->where('user_id', $user->id)
+                ->whereIn('recipient_type', ['to', 'thru'])
+                ->whereNotNull('delivered_at'));
+    }
+
+    public function unreadCount(Request $r)
+    {
+        $user = $r->user();
+        $count = $this->inboxQuery(Memo::query(), $user)
+            ->whereHas('recipients', fn ($recipient) => $recipient
+                ->where('user_id', $user->id)
+                ->whereIn('recipient_type', ['to', 'thru'])
+                ->whereNotNull('delivered_at')
+                ->whereNull('read_at')
+                ->whereRaw('memo_recipients.id = (SELECT MAX(latest.id) FROM memo_recipients AS latest WHERE latest.memo_id = memo_recipients.memo_id AND latest.user_id = memo_recipients.user_id AND latest.recipient_type IN (?, ?) AND latest.delivered_at IS NOT NULL)', ['to', 'thru']))
+            ->count();
+
+        return response()->json(['count' => $count]);
+    }
+
     public function store(Request $r, InitiateMemo $initiate, RoutingGuard $guard)
     {
         $user = $r->user();
 
         if ($r->input('kind') === 'template') {
-            abort_if(! $user->unit_id, 422, 'Account must belong to a unit to create a template memo.');
-
             $d = $r->validate([
                 'subject' => 'required|string|max:255',
                 'routing_type' => 'nullable|in:internal_unit,peer,global',
@@ -135,15 +244,17 @@ class MemoController extends Controller
                 'template' => 'required|array',
                 'template.to' => 'required|string|filled',
                 'template.date' => ['required', 'date_format:Y-m-d'],
+                'template.signature_unit_id' => 'nullable|integer|exists:units,id',
             ]);
+            $signatureUnitId = $d['template']['signature_unit_id'] ?? $user->unit_id;
+            abort_unless($signatureUnitId, 422, 'Select a unit for the memo signature.');
 
             $routing = $d['routing_type'] ?? 'peer';
             if ($routing === 'global') {
                 $guard->assertCanSend($user, 'global');
             }
 
-            $user->loadMissing('unit.department');
-            $unit = $user->unit;
+            $unit = Unit::with('department')->findOrFail($signatureUnitId);
             $dept = $unit?->department;
 
             $template = $r->input('template', []);
@@ -281,6 +392,7 @@ class MemoController extends Controller
         $isTemplate = $doc && $doc->kind === 'template';
 
         $authorIds = collect($v['notes'])->pluck('author_id')
+            ->merge(collect($v['notes'])->pluck('assigned_to'))
             ->merge(collect($v['replies'])->pluck('author_id'))
             ->merge(collect($v['annotations'])->pluck('author_id'))
             ->merge(collect($v['minutes'])->pluck('author_id'))

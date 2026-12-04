@@ -20,14 +20,20 @@ import { MemoTemplate, A4 } from '@/shared/memoTemplate';
 export default function MemoPage() {
   const { id } = useParams(); const nav = useNavigate(); const qc = useQueryClient();
   const me = useAuth((s) => s.me)!;
-  const { data, error, refetch } = useQuery({ queryKey: ['memo', id], queryFn: async () => (await api.get<MemoView>(`/memos/${id}`)).data });
-  const { data: tracking, refetch: refetchTracking } = useQuery({ 
+  const { data, error, refetch } = useQuery({ queryKey: ['memo', id], queryFn: async () => {
+    const result = (await api.get<MemoView>(`/memos/${id}`)).data;
+    void qc.invalidateQueries({ queryKey: ['inbox-unread-count', me.id] });
+    void qc.invalidateQueries({ queryKey: ['memos', 'inbox'] });
+    return result;
+  } });
+  const { data: tracking, error: trackingError, isFetching: trackingLoading, refetch: refetchTracking } = useQuery({
     queryKey: ['memo-tracking', id], 
     queryFn: async () => (await api.get<TrackingStatus>(`/memos/${id}/tracking`)).data,
     enabled: !!data && data.memo.status !== 'draft'
   });
   const [doc, setDoc] = useState<LoadedDoc | null>(null);
-  const [fwd, setFwd] = useState(false); const [sendOpen, setSendOpen] = useState(false); const [msg, setMsg] = useState('');
+  const [fwd, setFwd] = useState(false); const [thruForwardOpen, setThruForwardOpen] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false); const [msg, setMsg] = useState('');
   const [trackingTab, setTrackingTab] = useState(false);
 
   // Reconstruct full MemoTemplate from stored template data
@@ -75,7 +81,7 @@ export default function MemoPage() {
       replies: data.replies, 
       minutes: data.minutes || [],
       minuteReplies: data.minuteReplies || [],
-      authors: data.authors 
+      authors: { ...data.authors, [me.id]: { id: me.id, name: me.name, is_executive: me.is_executive } }
     });
     
     // Handle template memos differently - they have A4 dimensions
@@ -116,23 +122,13 @@ export default function MemoPage() {
   const isDraft = data.memo.status === 'draft';
   const isAuthor = data.memo.created_by === me.id;
   const isTemplate = data.document.kind === 'template';
+  const isThruChainActive = !!data.memo.thru_chain?.length && !data.memo.thru_completed_at;
 
   // Check if current user is the active THRU person who needs to forward
   const isCurrentThruPerson = tracking && tracking.memo.has_thru_chain && 
     tracking.thru_chain.some(r => r.user.id === me.id && r.is_current && !r.forwarded_at);
 
   const complete = async () => { try { await api.post(`/memos/${data.memo.id}/complete`); setMsg('Marked as done.'); } catch (e) { setMsg(errorText(e)); } };
-
-  const forwardThru = async () => {
-    try {
-      await api.post(`/memos/${data.memo.id}/forward-thru`);
-      setMsg('Forwarded to next person in chain.');
-      refetchTracking();
-      qc.invalidateQueries({ queryKey: ['memos'] });
-    } catch (e) {
-      setMsg(errorText(e));
-    }
-  };
 
   return (
     <div className="flex h-full flex-col">
@@ -154,17 +150,20 @@ export default function MemoPage() {
         </div>
         {msg && <p role="status" className="text-sm">{msg}</p>}
         {isCurrentThruPerson && (
-          <button className="btn btn-primary" onClick={forwardThru}>
+          <button className="btn btn-primary" onClick={() => setThruForwardOpen(true)}>
             <ArrowRight size={16} /> Forward to Next in Chain
           </button>
         )}
-        {!isDraft && tracking && (
+        {!isDraft && (
           <button 
             className={`btn ${trackingTab ? 'btn-primary' : 'btn-ghost'}`} 
-            onClick={() => setTrackingTab(!trackingTab)}
+            onClick={() => {
+              setTrackingTab(!trackingTab);
+              if (trackingError) void refetchTracking();
+            }}
             title="View tracking status"
           >
-            <CheckCheck size={16} /> Tracking
+            <CheckCheck size={16} /> Tracking{trackingLoading ? '…' : ''}
           </button>
         )}
         <button className="btn btn-ghost" onClick={() => window.print()} title="Print memo">
@@ -178,8 +177,8 @@ export default function MemoPage() {
         {isDraft && isAuthor
           ? <button className="btn btn-primary" onClick={() => setSendOpen(true)}><Send size={16} /> Send</button>
           : <>
-              {!isAuthor && <button className="btn btn-ghost" onClick={complete}><CheckCheck size={16} /> Mark done</button>}
-              <button className="btn btn-primary" onClick={() => setFwd(true)}><Forward size={16} /> Forward</button>
+              {!isAuthor && !isThruChainActive && <button className="btn btn-ghost" onClick={complete}><CheckCheck size={16} /> Mark done</button>}
+              {!isThruChainActive && <button className="btn btn-primary" onClick={() => setFwd(true)}><Forward size={16} /> Forward</button>}
             </>}
       </header>
       <Toolbar />
@@ -189,13 +188,19 @@ export default function MemoPage() {
         ) : (
           <DocumentStage doc={doc} refNo={data.memo.ref_no} />
         )}
-        {trackingTab && tracking ? (
+        {trackingTab ? (
           <aside className="flex h-full w-96 shrink-0 flex-col border-l border-surface-line bg-white overflow-y-auto" aria-label="Tracking Timeline">
             <div className="border-b border-surface-line px-4 py-3">
               <h2 className="text-lg font-bold">Tracking</h2>
               <p className="text-xs text-ink-soft">View delivery and read status</p>
             </div>
-            <TrackingTimeline tracking={tracking} />
+            {trackingError ? (
+              <p role="alert" className="p-4 text-sm text-red-700">Could not load tracking: {errorText(trackingError)}</p>
+            ) : tracking ? (
+              <TrackingTimeline tracking={tracking} />
+            ) : (
+              <p role="status" className="p-4 text-sm text-ink-soft">Loading tracking…</p>
+            )}
           </aside>
         ) : (
           <NotesAndMinutesPanel />
@@ -203,6 +208,16 @@ export default function MemoPage() {
       </div>
 
       <ForwardModal open={fwd} onClose={() => setFwd(false)} onForwarded={() => { setMsg('Forwarded.'); qc.invalidateQueries({ queryKey: ['memos'] }); }} />
+      <ForwardModal
+        open={thruForwardOpen}
+        onClose={() => setThruForwardOpen(false)}
+        mode="thru"
+        onForwarded={() => {
+          setMsg('Forwarded to the next person in the chain.');
+          void refetchTracking();
+          qc.invalidateQueries({ queryKey: ['memos'] });
+        }}
+      />
       <SendDialog open={sendOpen} onClose={() => setSendOpen(false)} memoId={data.memo.id} routing={data.memo.routing_type}
         onSent={() => { qc.invalidateQueries({ queryKey: ['memos'] }); refetch(); nav('/sent'); }} />
     </div>

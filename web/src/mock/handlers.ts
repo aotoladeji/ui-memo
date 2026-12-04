@@ -446,6 +446,7 @@ on('post', '/memos/:id/forward-preview', (c) => forward(c, true));
 
 const admin = (c: Ctx, only?: 'super_admin') => { const me = need(c); if (!(me.role === 'super_admin' || (!only && me.role === 'admin'))) throw new HttpError(403, 'Forbidden.'); return me; };
 on('get', '/admin/org', (c) => { admin(c); return ok(c.db.faculties.map((f) => ({ ...f, departments: c.db.departments.filter((d) => d.faculty_id === f.id).map((d) => ({ ...d, units: c.db.units.filter((u) => u.department_id === d.id) })) }))); });
+on('get', '/units', (c) => { need(c); return ok([...c.db.units].sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name }) => ({ id, name }))); });
 on('get', '/admin/users', (c) => {
   admin(c); const q = String(c.query.q ?? '').toLowerCase();
   return ok({ data: c.db.users.filter((u) => !q || u.name.toLowerCase().includes(q) || u.staff_no.toLowerCase().startsWith(q)).map((u) => ({ ...shape(u, c.db), staff_no: u.staff_no, is_active: u.is_active, unit: c.db.units.find((x) => x.id === u.unit_id) ?? undefined })) });

@@ -18,9 +18,26 @@ export function useAutosave() {
         useEditor.getState().markSaved(data.saved);
       } catch { /* keep dirty; retry next tick */ } finally { busy = false; }
     };
-    const t = setInterval(tick, 1500);
-    const flush = () => { void tick(); };
+    const t = setInterval(tick, 500);
+    // keepalive lets the request finish while the page is refreshing or closing.
+    const flush = () => {
+      const s = useEditor.getState();
+      if (s.readOnly || s.dirty.size === 0) return;
+      const items = [...s.dirty].map((id) => s.annotations[id]).filter(Boolean).map((a) => ({
+        client_id: a.id, id: a.serverId, page_number: a.page, tool: a.tool, geometry: a.geometry, style: a.style, classification: a.classification,
+      }));
+      const token = localStorage.getItem('ui_memo_token');
+      const base = import.meta.env.VITE_API_BASE ?? '/api/v1';
+      try {
+        void fetch(`${base}/memos/${s.memoId}/annotations`, {
+          method: 'PUT', keepalive: true,
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({ items, route_id: s.routeId }),
+        });
+      } catch { /* best effort */ }
+    };
+    window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', flush);
-    return () => { clearInterval(t); window.removeEventListener('beforeunload', flush); void tick(); };
+    return () => { clearInterval(t); window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', flush); void tick(); };
   }, []);
 }

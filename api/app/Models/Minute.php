@@ -18,6 +18,7 @@ class Minute extends Model
         'x',
         'y',
         'body',
+        'addressed_to',
         'color',
         'classification',
     ];

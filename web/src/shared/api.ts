@@ -1,7 +1,7 @@
 import axios from 'axios';
 
-/** true when VITE_USE_MOCK=true: the app runs fully in the browser with no backend. */
-export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+/** Mock API responses are available only to automated tests, never to app builds. */
+export const USE_MOCK = import.meta.env.MODE === 'test' && import.meta.env.VITE_USE_MOCK === 'true';
 
 export const api = axios.create({ baseURL: import.meta.env.VITE_API_BASE ?? '/api/v1' });
 

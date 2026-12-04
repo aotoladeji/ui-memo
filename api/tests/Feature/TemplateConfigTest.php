@@ -26,14 +26,15 @@ class TemplateConfigTest extends TestCase
             'code' => 'TD',
         ]);
         
-        $this->admin = User::create([
+        $this->admin = new User([
             'staff_no' => 'TEST001',
             'email' => 'admin@test.com',
             'password' => bcrypt('password'),
             'name' => 'Test Admin',
-            'role' => 'super_admin',
             'department_id' => $this->department->id,
         ]);
+        $this->admin->role = 'super_admin';
+        $this->admin->save();
     }
 
     /** @test */

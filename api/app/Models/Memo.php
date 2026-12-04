@@ -26,6 +26,8 @@ class Memo extends Model
     /** Row-level security: a memo exists for a user only if they hold a recipient row. */
     public function scopeVisibleTo(Builder $q, User $u): Builder
     {
-        return $q->whereIn('memos.id', MemoRecipient::select('memo_id')->where('user_id', $u->id));
+        return $q->whereIn('memos.id', MemoRecipient::select('memo_id')
+            ->where('user_id', $u->id)
+            ->where(fn ($d) => $d->whereNotNull('delivered_at')->orWhere('recipient_type', 'author')));
     }
 }
