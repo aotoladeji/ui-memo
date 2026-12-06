@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -19,8 +21,8 @@ class AuthController extends Controller
         // Try to find user by email or staff_no
         $identifier = $d['email'];
         $u = User::where(function($query) use ($identifier) {
-            $query->where('email', $identifier)
-                  ->orWhere('staff_no', $identifier);
+            $query->whereRaw('LOWER(email) = LOWER(?)', [$identifier])
+                  ->orWhereRaw('LOWER(staff_no) = LOWER(?)', [$identifier]);
         })
         ->where('is_active', 1)
         ->first();
@@ -59,6 +61,43 @@ class AuthController extends Controller
         return ['message' => 'Password changed successfully', 'user' => $this->shape($user)];
     }
 
+    public function forgotPassword(Request $r)
+    {
+        $data = $r->validate(['email' => 'required|email']);
+        abort_if(config('mail.default') === 'log', 503, 'Password recovery email is not configured.');
+        $status = Password::sendResetLink(['email' => $data['email'], 'is_active' => true]);
+        if (!in_array($status, [Password::RESET_LINK_SENT, Password::INVALID_USER, Password::RESET_THROTTLED], true)) {
+            abort(500, 'Unable to send a password reset email.');
+        }
+
+        return ['message' => 'If an active account exists for that email, a reset link has been sent.'];
+    }
+
+    public function resetPassword(Request $r)
+    {
+        $data = $r->validate([
+            'email' => 'required|email',
+            'token' => 'required|string',
+            'password' => ['required', 'string', 'min:10', 'confirmed', 'regex:/[A-Z]/', 'regex:/[a-z]/', 'regex:/[0-9]/', 'regex:/[^A-Za-z0-9]/'],
+        ]);
+        $status = Password::reset(
+            [...$data, 'is_active' => true],
+            function (User $user, string $password) {
+                $user->password = $password;
+                $user->must_change_password = false;
+                $user->setRememberToken(Str::random(60));
+                $user->save();
+                $user->tokens()->delete();
+            }
+        );
+
+        if ($status !== Password::PASSWORD_RESET) {
+            return response()->json(['message' => 'The reset link is invalid or expired.'], 422);
+        }
+
+        return ['message' => 'Password reset successfully. You can now sign in.'];
+    }
+
     private function shape(User $u): array
     {
         $u->loadMissing('unit.department.faculty');
@@ -79,6 +118,7 @@ class AuthController extends Controller
             'department_id' => $dept?->id,
             'department_name' => $dept?->name,
             'faculty_name' => $faculty?->name,
+            'must_change_password' => (bool) $u->must_change_password,
         ];
     }
 }

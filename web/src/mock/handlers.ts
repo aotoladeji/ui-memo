@@ -133,7 +133,8 @@ function on(method: string, path: string, h: H) {
 
 on('post', '/auth/login', (c) => {
   val(c, { email: 'Enter your email.', password: 'Enter your password.' });
-  const u = c.db.users.find((x) => x.email === c.body.email && x.is_active);
+  const identifier = String(c.body.email).toLowerCase();
+  const u = c.db.users.find((x) => x.is_active && (x.email.toLowerCase() === identifier || x.staff_no.toLowerCase() === identifier));
   if (!u || u.password !== c.body.password) throw new HttpError(422, 'Email or password is incorrect.');
   return ok({ token: `mock-${u.id}`, user: shape(u, c.db) });
 });

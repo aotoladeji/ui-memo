@@ -11,6 +11,7 @@ export interface ForwardModalProps {
   onClose: () => void;
   onForwarded: (forwardId: number) => void;
   mode?: 'forward' | 'thru';
+  isTemplate?: boolean;
 }
 
 interface RecipientPreview {
@@ -32,7 +33,7 @@ interface Preview {
   recipients?: RecipientPreview[];
 }
 
-export function ForwardModal({ open, onClose, onForwarded, mode = 'forward' }: ForwardModalProps) {
+export function ForwardModal({ open, onClose, onForwarded, mode = 'forward', isTemplate = false }: ForwardModalProps) {
   const me = useAuth((s) => s.me)!;
   const memoId = useEditor((s) => s.memoId);
   const routeId = useEditor((s) => s.routeId);
@@ -47,6 +48,7 @@ export function ForwardModal({ open, onClose, onForwarded, mode = 'forward' }: F
   const annotations = useEditor((s) => s.annotations);
   const annList = useMemo(() => Object.values(annotations).filter((a) => a.serverId).sort((a, b) => a.page - b.page), [annotations]);
   const [to, setTo] = useState<UserLite[]>([]); const [message, setMessage] = useState('');
+  const [editors, setEditors] = useState<number[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   // Every item is shown by default (executive items start hidden); the sender toggles each one individually.
   const [noteHidden, setNoteHidden] = useState<Record<number, boolean>>({});
@@ -66,7 +68,7 @@ export function ForwardModal({ open, onClose, onForwarded, mode = 'forward' }: F
       ...annList.map((a) => ({ target_type: 'annotation' as const, target_id: a.serverId!, effect: annShown(a.serverId!) ? 'include' as const : 'exclude' as const })),
     ],
   });
-  const payload = (): ForwardPayload => ({ ...visibilityPayload(), recipient_ids: to.map((u) => u.id) });
+  const payload = (): ForwardPayload => ({ ...visibilityPayload(), recipient_ids: to.map((u) => u.id), editor_ids: isTemplate ? editors.filter((id) => to.some((user) => user.id === id)) : [] });
   const run = async (kind: 'preview' | 'send') => {
     setBusy(true); setErr('');
     try {
@@ -89,7 +91,15 @@ export function ForwardModal({ open, onClose, onForwarded, mode = 'forward' }: F
         {mode === 'thru' ? (
           <p className="text-sm text-ink-soft">This forwards the memo to the next person in the THRU chain, or to the final recipients if you are last.</p>
         ) : (
-          <section><h3 className="mb-2 text-sm font-bold">To</h3><UserPicker value={to} onChange={(v) => { setTo(v); setPreview(null); }} /></section>
+          <section><h3 className="mb-2 text-sm font-bold">To</h3><UserPicker value={to} onChange={(v) => { setTo(v); setEditors((ids) => ids.filter((id) => v.some((user) => user.id === id))); setPreview(null); }} />
+            {isTemplate && to.length > 0 && <fieldset className="mt-3 space-y-2">
+              <legend className="text-sm font-bold">Allow selected recipients to contribute</legend>
+              <p className="text-xs text-ink-soft">Recipients prepare private drafts and return them for your review. The sent memo remains unchanged.</p>
+              {to.map((user) => <label key={user.id} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={editors.includes(user.id)} onChange={(e) => setEditors(e.target.checked ? [...editors, user.id] : editors.filter((id) => id !== user.id))} /> {user.name}
+              </label>)}
+            </fieldset>}
+          </section>
         )}
         <section><label className="text-sm font-bold" htmlFor="fwd-msg">Message</label>
           <textarea id="fwd-msg" className="field mt-1 h-16 resize-none" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Optional instruction for the recipient" /></section>

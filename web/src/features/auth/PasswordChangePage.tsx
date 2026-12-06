@@ -1,13 +1,17 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '@/shared/api';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
 import { Lock } from 'lucide-react';
+import { useAuth } from './authStore';
+import { errorText } from '@/shared/api';
 
 export default function PasswordChangePage() {
   useDocumentTitle('Change Password');
   const navigate = useNavigate();
+  const mustChangePassword = useAuth((state) => state.mustChangePassword);
+  const clearPasswordChangeFlag = useAuth((state) => state.clearPasswordChangeFlag);
   const [formData, setFormData] = useState({
     current_password: '',
     new_password: '',
@@ -21,12 +25,11 @@ export default function PasswordChangePage() {
       return (await api.post('/auth/change-password', data)).data;
     },
     onSuccess: () => {
-      // Password changed successfully, navigate to dashboard
+      clearPasswordChangeFlag();
       navigate('/');
     },
-    onError: (error: any) => {
-      const message = error.response?.data?.message || 'Failed to change password';
-      setError(message);
+    onError: (error: unknown) => {
+      setError(errorText(error));
     },
   });
 
@@ -79,7 +82,7 @@ export default function PasswordChangePage() {
             </div>
             <h1 className="text-2xl font-bold text-center text-ink">Change Your Password</h1>
             <p className="text-sm text-ink-soft text-center mt-2">
-              For security, you must change your password before continuing.
+              {mustChangePassword ? 'For security, you must change your password before continuing.' : 'Enter your current password and choose a new one.'}
             </p>
           </div>
 
@@ -186,6 +189,7 @@ export default function PasswordChangePage() {
           </div>
 
           <div className="pt-2 text-center">
+            {!mustChangePassword && <Link className="text-sm text-brand-700 underline" to="/inbox">Back to dashboard</Link>}
             <p className="text-xs text-ink-soft">
               🔒 Your password is encrypted and secure
             </p>

@@ -11,9 +11,10 @@ const COPY = {
   global: 'This memo goes to all active staff. This cannot be undone.',
 } as const;
 
-export function SendDialog({ open, onClose, memoId, routing, onSent }: { open: boolean; onClose: () => void; memoId: number; routing: keyof typeof COPY; onSent: () => void }) {
+export function SendDialog({ open, onClose, memoId, routing, isTemplate, onSent }: { open: boolean; onClose: () => void; memoId: number; routing: keyof typeof COPY; isTemplate: boolean; onSent: () => void }) {
   const [to, setTo] = useState<UserLite[]>([]);
   const [thru, setThru] = useState<UserLite[]>([]);
+  const [editors, setEditors] = useState<number[]>([]);
   const [err, setErr] = useState(''); 
   const [busy, setBusy] = useState(false);
 
@@ -30,7 +31,8 @@ export function SendDialog({ open, onClose, memoId, routing, onSent }: { open: b
     try { 
       await api.post(`/memos/${memoId}/send`, { 
         recipient_ids: to.map((u) => u.id),
-        thru_user_ids: thru.map((u) => u.id)
+        thru_user_ids: thru.map((u) => u.id),
+        editor_ids: isTemplate ? editors.filter((id) => to.some((user) => user.id === id)) : [],
       }); 
       onSent(); 
       onClose(); 
@@ -71,8 +73,18 @@ export function SendDialog({ open, onClose, memoId, routing, onSent }: { open: b
           
           <div>
             <label className="mb-1 block text-sm font-bold">Final recipients (TO)</label>
-            <UserPicker value={to} onChange={setTo} excludeIds={thru.map((user) => user.id)} />
+            <UserPicker value={to} onChange={(users) => { setTo(users); setEditors((ids) => ids.filter((id) => users.some((user) => user.id === id))); }} excludeIds={thru.map((user) => user.id)} />
           </div>
+          {isTemplate && to.length > 0 && (
+            <fieldset className="mt-4 space-y-2">
+              <legend className="text-sm font-bold">Allow selected recipients to contribute</legend>
+              <p className="text-xs text-ink-soft">Each selected recipient can edit a private working draft and send it back for your review. The sent memo stays unchanged.</p>
+              {to.map((user) => <label key={user.id} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={editors.includes(user.id)} onChange={(e) => setEditors(e.target.checked ? [...editors, user.id] : editors.filter((id) => id !== user.id))} />
+                {user.name}
+              </label>)}
+            </fieldset>
+          )}
         </>
       )}
       

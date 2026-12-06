@@ -5,10 +5,11 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Laravel\Sanctum\HasApiTokens;
+use Illuminate\Notifications\Notifiable;
 
 class User extends Authenticatable
 {
-    use HasApiTokens, SoftDeletes;
+    use HasApiTokens, Notifiable, SoftDeletes;
 
     protected $guarded = ['id', 'can_send_global_broadcast', 'role', 'position'];   // never mass-assignable
     protected $hidden = ['password', 'remember_token'];

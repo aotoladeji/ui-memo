@@ -2,6 +2,13 @@
 
 use Illuminate\Support\Str;
 
+if (env('DB_REQUIRE_SSL', false) && env('DB_CONNECTION') === 'mysql') {
+    $sslCa = env('MYSQL_ATTR_SSL_CA');
+    if (!extension_loaded('pdo_mysql') || !defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT') || !$sslCa || !is_readable($sslCa)) {
+        throw new RuntimeException('DB_REQUIRE_SSL requires PDO MySQL with certificate verification and a readable MYSQL_ATTR_SSL_CA certificate.');
+    }
+}
+
 return [
 
     'default' => env('DB_CONNECTION', 'sqlite'),
@@ -21,7 +28,7 @@ return [
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '3306'),
-            'database' => env('DB_DATABASE', 'memo_system'),
+            'database' => env('DB_DATABASE', env('DB_NAME', 'memo_system')),
             'username' => env('DB_USERNAME', 'root'),
             'password' => env('DB_PASSWORD', ''),
             'unix_socket' => env('DB_SOCKET', ''),
@@ -33,6 +40,7 @@ return [
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (defined('Pdo\Mysql::ATTR_SSL_CA') ? Pdo\Mysql::ATTR_SSL_CA : (defined('PDO::MYSQL_ATTR_SSL_CA') ? PDO::MYSQL_ATTR_SSL_CA : null)) => env('MYSQL_ATTR_SSL_CA'),
+                (defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT') ? PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT : null) => env('DB_REQUIRE_SSL', false) ? true : null,
             ]) : [],
         ],
 

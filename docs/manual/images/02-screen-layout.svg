@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="420" viewBox="0 0 900 420" font-family="Arial, sans-serif">
+  <rect width="900" height="420" fill="#f1f5f9"/>
+  <rect x="10" y="10" width="880" height="400" rx="10" fill="#fff" stroke="#cbd5e1"/>
+  <rect x="10" y="10" width="880" height="44" rx="10" fill="#1e3a8a"/>
+  <text x="30" y="38" font-size="16" fill="#fff" font-weight="bold">University Memo System</text>
+  <text x="800" y="38" font-size="13" fill="#fff">Your name</text>
+  <rect x="10" y="54" width="170" height="356" fill="#e2e8f0"/>
+  <g font-size="14" fill="#0f172a">
+    <rect x="20" y="70" width="150" height="34" rx="6" fill="#bfdbfe"/><text x="32" y="92" font-weight="bold">Inbox</text>
+    <circle cx="150" cy="87" r="11" fill="#dc2626"/><text x="150" y="92" font-size="12" fill="#fff" text-anchor="middle">3</text>
+    <text x="32" y="130">Sent</text><text x="32" y="168">Drafts</text><text x="32" y="206">New memo</text>
+  </g>
+  <g font-size="13" fill="#0f172a">
+    <rect x="200" y="70" width="670" height="70" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+    <text x="215" y="94" font-weight="bold">Request for after-hours access</text>
+    <text x="215" y="114">From: A. Okafor   •   Received: 4 Dec 2026, 10:15</text>
+    <rect x="780" y="80" width="75" height="22" rx="11" fill="#dc2626"/><text x="817" y="96" fill="#fff" text-anchor="middle" font-size="12">Unread</text>
+    <rect x="200" y="150" width="670" height="70" rx="8" fill="#fff" stroke="#cbd5e1"/>
+    <text x="215" y="174" font-weight="bold">Budget approval</text>
+    <text x="215" y="194">From: Registrar   •   Received: 3 Dec 2026, 14:02</text>
+  </g>
+  <g font-size="13" fill="#334155">
+    <text x="200" y="262" font-weight="bold" font-size="15">What you are looking at</text>
+    <text x="200" y="288">• Left menu: Inbox (memos sent to you), Sent, Drafts and New memo.</text>
+    <text x="200" y="312">• The red number beside Inbox is how many memos you have not opened yet.</text>
+    <text x="200" y="336">• Each row shows the subject, who it came from and the date and time.</text>
+    <text x="200" y="360">• Click a row to open the memo.</text>
+  </g>
+</svg>

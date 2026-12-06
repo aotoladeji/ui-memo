@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\{InitiateMemo, SendMemo};
 use App\Http\Controllers\Controller;
-use App\Models\{AuditLog, Memo, MemoDocument, MemoRecipient, MemoRoute, Minute, MinuteReply, Unit, User};
+use App\Models\{AuditLog, Memo, MemoContribution, MemoDocument, MemoRecipient, MemoRoute, Minute, MinuteReply, Unit, User};
 use App\Services\{ChainVisibility, RoutingGuard};
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -21,6 +21,10 @@ class MemoController extends Controller
             'box' => 'nullable|in:inbox,sent,drafts',
             'page' => 'nullable|integer|min:1',
             'per_page' => 'nullable|integer|min:1',
+            'period' => 'nullable|in:week,month,year',
+            'date' => 'required_with:period|nullable|date_format:Y-m-d',
+            'user_id' => 'nullable|integer|min:1',
+            'unit_id' => 'nullable|integer|min:1|prohibits:user_id',
         ]);
 
         $user = $r->user();
@@ -40,9 +44,71 @@ class MemoController extends Controller
             default  => $this->inboxQuery($q, $user),
         };
 
+        if ($box !== 'drafts' && (isset($d['period']) || isset($d['user_id']) || isset($d['unit_id']))) {
+            $start = isset($d['period']) ? Carbon::createFromFormat('!Y-m-d', $d['date']) : null;
+            $end = null;
+            if ($start) {
+                match ($d['period']) {
+                    'week' => $start->startOfWeek(),
+                    'month' => $start->startOfMonth(),
+                    'year' => $start->startOfYear(),
+                };
+                $end = match ($d['period']) {
+                    'week' => $start->copy()->addWeek(),
+                    'month' => $start->copy()->addMonth(),
+                    'year' => $start->copy()->addYear(),
+                };
+            }
+
+            if ($box === 'inbox') {
+                $q->whereHas('recipients', function ($recipient) use ($user, $d, $start, $end) {
+                    $recipient->where('user_id', $user->id)->whereIn('recipient_type', ['to', 'thru'])
+                        ->whereNotNull('delivered_at');
+                    if ($start) $recipient->where('delivered_at', '>=', $start)->where('delivered_at', '<', $end);
+                    if (isset($d['user_id']) || isset($d['unit_id'])) {
+                        $recipient->whereHas('route.sender', function ($sender) use ($d) {
+                            if (isset($d['user_id'])) $sender->whereKey($d['user_id']);
+                            if (isset($d['unit_id'])) $sender->where('unit_id', $d['unit_id']);
+                        });
+                    }
+                });
+            } else {
+                $q->whereHas('routes', function ($route) use ($user, $d, $start, $end) {
+                    $route->where('from_user_id', $user->id)->whereIn('kind', ['origin', 'forward']);
+                    if ($start) {
+                        $route->where(function ($dates) use ($start, $end) {
+                            $dates->where(function ($origin) use ($start, $end) {
+                                $origin->where('kind', 'origin')->where('memos.sent_at', '>=', $start)->where('memos.sent_at', '<', $end);
+                            })->orWhere(function ($forward) use ($start, $end) {
+                                $forward->where('kind', 'forward')->where('memo_routes.created_at', '>=', $start)->where('memo_routes.created_at', '<', $end);
+                            });
+                        });
+                    }
+                    if (isset($d['user_id']) || isset($d['unit_id'])) {
+                        $route->whereHas('recipients', function ($recipient) use ($d) {
+                            $recipient->whereIn('recipient_type', ['to', 'thru'])->whereNotNull('delivered_at');
+                            if (isset($d['user_id'])) $recipient->where('user_id', $d['user_id']);
+                            if (isset($d['unit_id'])) $recipient->whereHas('user', fn ($target) => $target->where('unit_id', $d['unit_id']));
+                        });
+                    }
+                });
+            }
+        }
+
         $paginator = $q->paginate($perPage);
         $memos = $paginator->getCollection();
         $memoIds = $memos->pluck('id');
+        $contributionStates = $box === 'drafts' || $memoIds->isEmpty()
+            ? collect()
+            : MemoContribution::whereIn('memo_id', $memoIds)
+                ->where(fn ($query) => $query
+                    ->where(fn ($editor) => $editor->where('editor_id', $user->id)->where('status', 'draft')
+                        ->whereExists(fn ($recipient) => $recipient->selectRaw('1')->from('memo_recipients')
+                            ->whereColumn('memo_recipients.route_id', 'memo_contributions.route_id')
+                            ->where('memo_recipients.user_id', $user->id)->whereNotNull('memo_recipients.delivered_at')))
+                    ->orWhere(fn ($grantor) => $grantor->where('grantor_id', $user->id)->where('status', 'submitted')))
+                ->get(['memo_id', 'editor_id', 'status'])
+                ->groupBy('memo_id');
 
         $unreadMemoIds = $memoIds->isEmpty()
             ? collect()
@@ -128,7 +194,7 @@ class MemoController extends Controller
                 ->get()
                 ->groupBy('route_id');
 
-        $data = $memos->map(function ($m) use ($user, $box, $unreadMemoIds, $thruPendingMemoIds, $receivedAtByMemo, $sentRoutes, $sentRecipients, $chainRecipients, $finalRoutes, $finalRecipients) {
+        $data = $memos->map(function ($m) use ($user, $box, $unreadMemoIds, $thruPendingMemoIds, $receivedAtByMemo, $sentRoutes, $sentRecipients, $chainRecipients, $finalRoutes, $finalRecipients, $contributionStates) {
             $author = $m->author;
             $dept = $author?->unit?->department?->name ?? $author?->unit?->name ?? '';
             $unread = isset($unreadMemoIds[$m->id]);
@@ -163,6 +229,7 @@ class MemoController extends Controller
                 'received_at' => $receivedAtByMemo[$m->id] ?? null,
                 'unread' => $unread,
                 'awaiting_thru_forward' => $awaitingThruForward,
+                'contribution_status' => $contributionStates->get($m->id)?->contains('status', 'submitted') ? 'review' : ($contributionStates->has($m->id) ? 'edit' : null),
                 'template_preset' => $tpl['template_preset'] ?? null,
                 'preview' => $tpl ? [
                     'department_id' => $tpl['department_id'] ?? null,
@@ -194,6 +261,7 @@ class MemoController extends Controller
                 'last_page' => $paginator->lastPage(),
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
+                'timezone' => config('app.timezone'),
                 'from' => $paginator->firstItem(),
                 'to' => $paginator->lastItem(),
             ],
@@ -373,9 +441,11 @@ class MemoController extends Controller
             'recipient_ids' => 'array',
             'recipient_ids.*' => 'integer|exists:users,id',
             'thru_user_ids' => 'array',
-            'thru_user_ids.*' => 'integer|exists:users,id'
+            'thru_user_ids.*' => 'integer|exists:users,id',
+            'editor_ids' => 'array',
+            'editor_ids.*' => 'integer|exists:users,id',
         ]);
-        $send->handle($r->user(), $memo, $d['recipient_ids'] ?? [], $d['thru_user_ids'] ?? []);
+        $send->handle($r->user(), $memo, $d['recipient_ids'] ?? [], $d['thru_user_ids'] ?? [], $d['editor_ids'] ?? []);
         return ['status' => 'sent'];
     }
 

@@ -13,6 +13,7 @@ class ForwardController extends Controller
 {
     private const RULES = [
         'recipient_ids' => 'required|array|min:1|max:200', 'recipient_ids.*' => 'integer|exists:users,id',
+        'editor_ids' => 'array|max:200', 'editor_ids.*' => 'integer|exists:users,id',
         'message' => 'nullable|string|max:2000',
         'include_annotations' => 'required|boolean',
         'note_mode' => 'required|in:all,none',

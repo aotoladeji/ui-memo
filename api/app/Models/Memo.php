@@ -22,6 +22,7 @@ class Memo extends Model
     public function routes() { return $this->hasMany(MemoRoute::class); }
     public function recipients() { return $this->hasMany(MemoRecipient::class); }
     public function minutes() { return $this->hasMany(Minute::class); }
+    public function contributions() { return $this->hasMany(MemoContribution::class); }
 
     /** Row-level security: a memo exists for a user only if they hold a recipient row. */
     public function scopeVisibleTo(Builder $q, User $u): Builder

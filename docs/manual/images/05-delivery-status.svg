@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300" viewBox="0 0 900 300" font-family="Arial, sans-serif">
+  <rect width="900" height="300" fill="#f1f5f9"/>
+  <rect x="40" y="20" width="820" height="150" rx="10" fill="#fff" stroke="#cbd5e1"/>
+  <g font-size="14" fill="#0f172a">
+    <text x="60" y="48" font-weight="bold" font-size="15">Request for after-hours access</text>
+    <text x="60" y="70" font-size="13" fill="#475569">Sent: 4 Dec 2026, 09:40</text>
+    <circle cx="70" cy="100" r="7" fill="#16a34a"/><text x="88" y="105">Thru person 1 – Read</text>
+    <circle cx="70" cy="124" r="7" fill="#2563eb"/><text x="88" y="129">Thru person 2 – Delivered (not opened yet)</text>
+    <circle cx="70" cy="148" r="7" fill="#94a3b8"/><text x="88" y="153">Final person – Awaiting delivery</text>
+  </g>
+  <g font-size="13" fill="#334155">
+    <text x="40" y="206" font-weight="bold" font-size="15">What the status words mean</text>
+    <text x="40" y="232"><tspan font-weight="bold" fill="#16a34a">Read</tspan> – the person has opened the memo.</text>
+    <text x="40" y="254"><tspan font-weight="bold" fill="#2563eb">Delivered</tspan> – the memo is in their Inbox but not opened.</text>
+    <text x="40" y="276"><tspan font-weight="bold" fill="#64748b">Awaiting delivery</tspan> – it has not reached them yet (still with an earlier Thru person).</text>
+  </g>
+</svg>

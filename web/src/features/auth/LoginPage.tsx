@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './authStore';
 import { errorText } from '@/shared/api';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
@@ -49,6 +49,7 @@ export default function LoginPage() {
           </label>
           {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
           <button className="btn btn-primary w-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          <p className="text-center text-sm"><Link className="text-brand-700 underline" to="/forgot-password">Forgot password?</Link></p>
         </form>
       </div>
     </main>

@@ -15,6 +15,8 @@ A comprehensive digital memo management system for the University of Ibadan, fea
 - ✅ **Forwarding** - Selective visibility control for annotations and notes
 - ✅ **Classifications** - Standard, Executive, and Confidential marking
 - ✅ **Staff Directory** - Searchable organization structure
+- ✅ **Inbox and sent filters** - Count distinct memos by calendar week, month or year and by person or unit
+- ✅ **Template contributions** - Explicitly grant selected recipients permission to prepare private edits for your review
 - ✅ **Table Support** - Insert formatted tables in template memos
 - ✅ **Multi-page** - Automatic pagination for long memos
 
@@ -37,6 +39,8 @@ npm run dev
 Open `http://localhost:5173` and login with:
 - **Email**: ST001@ui.edu.ng
 - **Password**: ChangeMe#2026
+
+Email addresses and staff numbers are case-insensitive at sign-in; passwords remain case-sensitive.
 
 ### With Laravel Backend
 
@@ -169,15 +173,37 @@ php artisan migrate:fresh --seed  # Reset database
 
 ## Testing
 
+Inbox filters use delivery date and sender; sent filters use the date of the
+send or forward and its delivered recipients. Calendar periods use the backend
+`APP_TIMEZONE`; weeks start on Monday. Counts
+include each matching memo once, across all pages; the existing category tabs
+filter only the current page. Unit filters use users' current unit.
+
+When sending a template memo to selected final recipients, choose who may
+contribute. Each editor can save a private subject and body draft and send it
+back for the sender's review. The sender can fine-tune it and create a new
+draft; the original sent memo is not changed. Editing permission is available
+for explicitly selected recipients when sending or forwarding a template, not
+broadcasts, THRU-forward steps, or uploaded files.
+Run `php artisan migrate` on existing installations before using this feature.
+
 ### Demo Accounts
 
 | Role | Email | Password |
 |------|-------|----------|
-| Super Admin | SA001@ui.edu.ng | ChangeMe#2026 |
+| Super Admin | SA001@ui.edu.ng | Set during account creation |
 | Vice-Chancellor | VC001@ui.edu.ng | ChangeMe#2026 |
 | ICT Head | HD001@ui.edu.ng | ChangeMe#2026 |
 | Staff (Ada) | ST001@ui.edu.ng | ChangeMe#2026 |
 | Staff (Tunde) | ST002@ui.edu.ng | ChangeMe#2026 |
+
+Password recovery requires the backend migration and a working mail transport.
+Set `FRONTEND_URL` to the public frontend origin and configure the `MAIL_*`
+settings in `api/.env`; reset links expire after 60 minutes. Users can also
+change their password from the dashboard. For a new seeded super administrator,
+set `SUPERADMIN_INITIAL_PASSWORD` in the backend environment before running
+`SuperAdminSeeder`; the account must change it at first sign-in. Re-running the
+seeder does not reset an existing account's password.
 
 ### Test Scenarios
 
@@ -208,6 +234,67 @@ php artisan migrate:fresh --seed  # Reset database
    - Upload department logos
 
 ## Deployment
+
+### Wasmer Edge
+
+The Wasmer files provide a **deployment starting point, not a verified production
+deployment**. The PHP 8.3 Wasmer package, its PDO MySQL/TLS and spreadsheet
+extensions, persistent-volume behavior, migration job and mail transport have
+not been tested on Wasmer. Verify these on a non-production app first. Do not
+deploy confidential memos until database TLS and access controls have been
+independently verified.
+
+1. Install Node.js, npm, PHP with Composer's required extensions (including GD
+   and ZIP), Composer and the Wasmer CLI. Edit `owner` and, if necessary, the
+   unique app `name` in `app.yaml`. The configuration requests a managed MySQL
+   database and a volume in Wasmer's `fr-roub1` region. Confirm this region is
+   appropriate for your data and plan.
+2. From the repository root, run `node scripts/build-wasmer.cjs`. This builds
+   the frontend with a same-origin API URL and installs locked production PHP
+   dependencies into `build/wasmer/app`. Only selected application files,
+   frontend assets and Composer-installed dependencies are staged: local `.env`
+   files, databases, logs and uploads are not copied. The package is marked
+   private, but verify Wasmer's package visibility and review the staged files
+   before publishing. The Composer lock targets PHP 8.3.4; re-resolve it for
+   that platform when dependencies change.
+3. Configure a stable `APP_KEY` as a Wasmer secret. Generate one locally, for
+   example with `php -r "echo 'base64:'.base64_encode(random_bytes(32));"`.
+   Set `APP_URL` and `FRONTEND_URL` to the final HTTPS origin, `APP_TIMEZONE`
+   as needed, and the `MAIL_*` settings for a working SMTP service. Do not put
+   secrets in the YAML or staged files. Password recovery requires working mail;
+   SMTP connectivity has not been verified on Wasmer.
+4. **Database TLS is a deployment prerequisite.** `DB_REQUIRE_SSL` requires
+   PDO MySQL certificate verification and a readable CA certificate at
+   `/app/storage/app/database-ca.pem`. Wasmer documents a private database CA
+   but does not document how to obtain it. Obtain the correct CA from Wasmer
+   support and put it on the `memo-files` volume, or use a properly verified
+   external MySQL service and its CA. Do not disable certificate verification.
+   The app intentionally fails without the CA. Wasmer injects `DB_NAME`, which
+   the Laravel MySQL configuration accepts when `DB_DATABASE` is unset.
+5. After resolving the prerequisites, run `wasmer deploy` and inspect the
+   `migrate` post-deployment job. On the first deployment, the volume and
+   database may not yet be populated; configure secrets and the CA, redeploy,
+   and confirm the migration job succeeds before allowing users in. If the
+   initial deployment cannot complete to provision the volume, ask Wasmer
+   support how to provision it first. The job and first-deployment ordering
+   have not been verified.
+6. Create the first super administrator only after migrations succeed. Set a
+   strong `SUPERADMIN_INITIAL_PASSWORD` as a secret and run
+   `php artisan db:seed --class=SuperAdminSeeder --force` in the app's Wasmer
+   environment, using a suitable Wasmer job or supported remote command. Remove
+   that secret afterwards. The account must change its password at first login.
+   This is a new database; existing local users and memos are not migrated.
+
+The volume stores memo files and department logos. **Never rename or remove
+`memo-files` from `app.yaml` without a verified backup**: Wasmer says doing so
+deletes its data. Back up the database and volume and test restores. The
+database-backed cache shares rate limits between instances; queues run
+synchronously. Do not use a volume-backed SQLite database.
+
+Each build refuses to overwrite an existing `build/wasmer` or
+`build/wasmer-pending`. If a build fails, inspect and remove the incomplete
+`build/wasmer-pending` before retrying. Before rebuilding a successful release,
+remove `build/wasmer` after reviewing it. Do not deploy a failed build.
 
 ### Build for Production
 

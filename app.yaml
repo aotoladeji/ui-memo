@@ -1,0 +1,39 @@
+kind: wasmer.io/App.v0
+name: ui-memo
+owner: replace-with-wasmer-username
+package: .
+
+env:
+  APP_ENV: production
+  APP_DEBUG: "false"
+  DB_CONNECTION: mysql
+  DB_REQUIRE_SSL: "true"
+  MYSQL_ATTR_SSL_CA: /app/storage/app/database-ca.pem
+  CACHE_STORE: database
+  SESSION_DRIVER: array
+  QUEUE_CONNECTION: sync
+  LOG_CHANNEL: stderr
+
+capabilities:
+  database:
+    engine: mysql
+
+locality:
+  regions:
+    - fr-roub1
+
+volumes:
+  - name: memo-files
+    mount: /app/storage/app
+
+scaling:
+  mode: single_concurrency
+
+jobs:
+  - name: migrate
+    trigger: post-deployment
+    timeout: 5m
+    action:
+      execute:
+        command: artisan
+        cli_args: ["migrate", "--force"]

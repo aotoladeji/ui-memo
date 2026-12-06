@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="200" viewBox="0 0 900 200" font-family="Arial, sans-serif">
+  <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs>
+  <rect width="900" height="200" fill="#f8fafc"/>
+  <g font-size="15" text-anchor="middle" fill="#fff" font-weight="bold">
+    <rect x="20" y="60" width="150" height="80" rx="12" fill="#2563eb"/><text x="95" y="95">1. Write</text><text x="95" y="118" font-weight="normal" font-size="12">New Memo</text>
+    <rect x="200" y="60" width="150" height="80" rx="12" fill="#7c3aed"/><text x="275" y="95">2. Choose who</text><text x="275" y="118" font-weight="normal" font-size="12">To, Thru, CC</text>
+    <rect x="380" y="60" width="150" height="80" rx="12" fill="#0d9488"/><text x="455" y="95">3. Send</text><text x="455" y="118" font-weight="normal" font-size="12">Goes to first person</text>
+    <rect x="560" y="60" width="150" height="80" rx="12" fill="#d97706"/><text x="635" y="95">4. Read / Forward</text><text x="635" y="118" font-weight="normal" font-size="12">Notes and minutes</text>
+    <rect x="740" y="60" width="140" height="80" rx="12" fill="#16a34a"/><text x="810" y="95">5. Track</text><text x="810" y="118" font-weight="normal" font-size="12">Sent tab</text>
+  </g>
+  <g stroke="#475569" stroke-width="2" marker-end="url(#a)"><line x1="170" y1="100" x2="198" y2="100"/><line x1="350" y1="100" x2="378" y2="100"/><line x1="530" y1="100" x2="558" y2="100"/><line x1="710" y1="100" x2="738" y2="100"/></g>
+  <text x="450" y="30" font-size="18" font-weight="bold" text-anchor="middle" fill="#0f172a">The life of a memo</text>
+</svg>

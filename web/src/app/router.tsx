@@ -6,6 +6,8 @@ import { RequireAuth, RequireRole } from './guards';
 import { NotFound, RouteError } from './pages';
 import LoginPage from '@/features/auth/LoginPage';
 import PasswordChangePage from '@/features/auth/PasswordChangePage';
+import ForgotPasswordPage from '@/features/auth/ForgotPasswordPage';
+import ResetPasswordPage from '@/features/auth/ResetPasswordPage';
 
 // Code-split: the heavy viewer (pdf.js + Fabric) loads only when a memo is opened.
 const MemoListPage = lazy(() => import('@/features/inbox/MemoListPage'));
@@ -30,6 +32,8 @@ export const routes: RouteObject[] = [
     element: <Root />, errorElement: <RouteError />,
     children: [
       { path: '/login', element: <LoginPage /> },
+      { path: '/forgot-password', element: <ForgotPasswordPage /> },
+      { path: '/reset-password', element: <ResetPasswordPage /> },
       { path: '/change-password', element: <RequireAuth />, children: [{ index: true, element: <PasswordChangePage /> }] },
       {
         element: <RequireAuth />,

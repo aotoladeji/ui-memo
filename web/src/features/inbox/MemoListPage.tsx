@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { FilePlus2, Maximize2, Upload, X } from 'lucide-react';
+import { FilePlus2, Maximize2, SlidersHorizontal, Upload, X } from 'lucide-react';
 import { TemplateSheet } from '@/features/memo-template/TemplateSheet';
 import { A4, type MemoTemplate } from '@/shared/memoTemplate';
 import { api, errorText } from '@/shared/api';
@@ -10,13 +10,16 @@ import { useAuth } from '@/features/auth/authStore';
 import { loadCustomPresets, loadSelectedPreset, makePresetId, saveCustomPresets, saveSelectedPreset, type CustomTemplatePreset, type TemplatePresetMode } from '@/shared/templatePresets';
 import { BLANK_TEMPLATE_CONFIG, resolveTemplateConfig } from '@/shared/templatePresetConfig';
 import { useDepartmentLogo } from '@/shared/useDepartmentLogo';
+import { UserPicker } from '@/shared/UserPicker';
+import type { UserLite } from '@/shared/types';
 
-interface Row { id: number; ref_no: string; subject: string; priority: string; status: string; sent_at?: string | null; received_at?: string | null; unread?: boolean; awaiting_thru_forward?: boolean; delivery_report?: { user_id: number; name: string | null; delivered_at: string | null; read_at: string | null }[] | null; template_preset?: { mode?: string; custom_name?: string } | null; preview?: any; author: { name: string; department?: string | null } }
-interface PaginationMeta { current_page: number; last_page: number; per_page: number; total: number; from: number | null; to: number | null }
+interface Row { id: number; ref_no: string; subject: string; priority: string; status: string; sent_at?: string | null; received_at?: string | null; unread?: boolean; awaiting_thru_forward?: boolean; contribution_status?: 'edit' | 'review' | null; delivery_report?: { user_id: number; name: string | null; delivered_at: string | null; read_at: string | null }[] | null; template_preset?: { mode?: string; custom_name?: string } | null; preview?: any; author: { name: string; department?: string | null } }
+interface PaginationMeta { current_page: number; last_page: number; per_page: number; total: number; from: number | null; to: number | null; timezone?: string }
 interface PaginatedMemos { data: Row[]; meta?: PaginationMeta }
 export type Box = 'inbox' | 'sent' | 'drafts';
 
 const PER_PAGE = 20;
+interface UnitOption { id: number; name: string; department_name: string | null }
 
 const COPY: Record<Box, { title: string; empty: string }> = {
   inbox: { title: 'Inbox', empty: 'No memos for you yet.' },
@@ -395,19 +398,52 @@ export default function MemoListPage({ box }: { box: Box }) {
   useDocumentTitle(COPY[box].title);
   const [activeCategory, setActiveCategory] = useState<Category>('all');
   const [page, setPage] = useState(1);
+  const [period, setPeriod] = useState('');
+  const [date, setDate] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  const [person, setPerson] = useState<UserLite[]>([]);
+  const [unitId, setUnitId] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [counterparty, setCounterparty] = useState<'all' | 'person' | 'unit'>('all');
 
   useEffect(() => {
     setPage(1);
     setActiveCategory('all');
+    setPeriod('');
+    setPerson([]);
+    setUnitId('');
+    setCounterparty('all');
+    setFilterOpen(false);
   }, [box]);
 
+  const { data: units = [], error: unitsError } = useQuery({
+    queryKey: ['unit-directory'],
+    queryFn: async () => (await api.get<UnitOption[]>('/units')).data,
+    enabled: box !== 'drafts',
+  });
   const { data: res, isLoading, error } = useQuery({
-    queryKey: ['memos', box, page],
-    queryFn: async () => (await api.get<PaginatedMemos>('/memos', { params: { box, page, per_page: PER_PAGE } })).data,
+    queryKey: ['memos', box, page, period, date, person[0]?.id, unitId],
+    queryFn: async () => (await api.get<PaginatedMemos>('/memos', { params: {
+      box, page, per_page: PER_PAGE,
+      ...(box !== 'drafts' && period ? { period, date } : {}),
+      ...(box !== 'drafts' && person[0] ? { user_id: person[0].id } : {}),
+      ...(box !== 'drafts' && unitId ? { unit_id: unitId } : {}),
+    } })).data,
+    enabled: box === 'drafts' || !period || !!date,
   });
 
   const data = res?.data;
   const meta = res?.meta;
+  const activeFilters = [period && `${period[0].toUpperCase()}${period.slice(1)}: ${date}`, person[0]?.name, unitId && units.find((unit) => String(unit.id) === unitId)?.name].filter(Boolean);
+  const clearFilters = () => {
+    setPeriod('');
+    setPerson([]);
+    setUnitId('');
+    setCounterparty('all');
+    setPage(1);
+  };
 
   const filteredData = data?.filter((m) => {
     if (activeCategory === 'all') return true;
@@ -421,6 +457,57 @@ export default function MemoListPage({ box }: { box: Box }) {
         <Link to="/memos/new" className="btn btn-primary"><FilePlus2 size={16} /> New memo</Link>
       </div>
       {box === 'drafts' && <DraftFormatPanel />}
+      {box !== 'drafts' && (
+        <section className="mb-4 rounded-lg border border-surface-line bg-white" aria-label="Filter memos">
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+            <button type="button" className="btn btn-ghost" aria-expanded={filterOpen} aria-controls="memo-filters" onClick={() => setFilterOpen((open) => !open)}>
+              <SlidersHorizontal size={16} /> Filters{activeFilters.length > 0 && ` (${activeFilters.length})`}
+            </button>
+            <span role="status" className="text-sm font-bold text-ink-soft" title="Distinct memos across all pages, before category tabs">
+              {isLoading ? 'Counting…' : meta ? `${meta.total} ${meta.total === 1 ? 'memo' : 'memos'} total` : ''}
+            </span>
+            {activeFilters.length > 0 && <>
+              <span className="min-w-0 flex-1 truncate text-xs text-ink-soft" aria-label="Active filters">{activeFilters.join(' · ')}</span>
+              <button type="button" className="text-xs font-bold text-brand-700 hover:underline" onClick={clearFilters}>Clear</button>
+            </>}
+          </div>
+          {filterOpen && <div id="memo-filters" className="space-y-2 border-t border-surface-line px-3 py-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="min-w-[8rem] flex-1 text-xs font-bold">Period
+                <select className="field mt-1" value={period} onChange={(e) => { setPeriod(e.target.value); setPage(1); }}>
+                  <option value="">All time</option><option value="week">Week</option><option value="month">Month</option><option value="year">Year</option>
+                </select>
+              </label>
+              {period && <label className="min-w-[9rem] flex-1 text-xs font-bold">Date in selected period
+                <input className="field mt-1" type="date" required value={date} onChange={(e) => { setDate(e.target.value); setPage(1); }} />
+              </label>}
+              <label className="min-w-[8rem] flex-1 text-xs font-bold">Filter by
+                <select className="field mt-1" value={counterparty} onChange={(e) => {
+                  const value = e.target.value;
+                  if (value !== 'all' && value !== 'person' && value !== 'unit') return;
+                  setCounterparty(value);
+                  setPerson([]); setUnitId(''); setPage(1);
+                }}>
+                  <option value="all">{box === 'sent' ? 'All recipients' : 'All senders'}</option>
+                  <option value="person">Person</option><option value="unit">Unit</option>
+                </select>
+              </label>
+              {counterparty === 'unit' && <label className="min-w-[10rem] flex-1 text-xs font-bold">{box === 'sent' ? 'Recipient unit' : 'Sender unit'}
+                <select className="field mt-1" value={unitId} onChange={(e) => { setUnitId(e.target.value); setPage(1); }}>
+                  <option value="">All units</option>
+                  {units.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}{unit.department_name ? ` — ${unit.department_name}` : ''}</option>)}
+                </select>
+              </label>}
+              {counterparty === 'person' && <div className="min-w-[12rem] flex-1 text-xs font-bold">
+                <span>{box === 'sent' ? 'Recipient' : 'Sender'}</span>
+                <UserPicker value={person} single onChange={(people) => { setPerson(people); setPage(1); }} />
+              </div>}
+            </div>
+            {counterparty === 'unit' && unitsError && <p role="alert" className="text-sm text-red-700">Could not load units: {errorText(unitsError)}</p>}
+            <p className="text-xs text-ink-soft">Counts are across all pages, before category tabs.{period && meta?.timezone && ` Calendar periods use ${meta.timezone} time; weeks start on Monday.`}</p>
+          </div>}
+        </section>
+      )}
       
       {/* Category Tabs */}
       {box !== 'drafts' && (
@@ -482,6 +569,7 @@ export default function MemoListPage({ box }: { box: Box }) {
                 </span>
                 <span className="flex items-center gap-2">
                   {m.awaiting_thru_forward && <span className="rounded-full bg-orange-500 px-3 py-0.5 text-xs font-bold text-white">Awaiting Your Forward</span>}
+                  {m.contribution_status && <span className="rounded-full bg-blue-600 px-3 py-0.5 text-xs font-bold text-white">{m.contribution_status === 'review' ? 'Contribution to review' : 'Editing requested'}</span>}
                   {m.priority === 'urgent' && <span className="rounded-full bg-brand-600 px-3 py-0.5 text-xs font-bold text-white">Urgent</span>}
                 </span>
               </Link></li>

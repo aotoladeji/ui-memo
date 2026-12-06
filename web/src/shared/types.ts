@@ -9,6 +9,7 @@ export interface Me {
   department_id?: number | null;
   department_name?: string | null;
   faculty_name?: string | null;
+  must_change_password?: boolean;
 }
 export interface Reply { id: number; note_id: number; author_id: number; body: string; created_at: string }
 export interface MinuteReply { id: number; minute_id: number; author_id: number; body: string; created_at: string }
@@ -47,6 +48,7 @@ export interface MemoView {
 export interface UserLite { id: number; name: string }
 export interface ForwardPayload {
   recipient_ids: number[]; message?: string; include_annotations: boolean;
+  editor_ids?: number[];
   note_mode: 'all' | 'none'; hidden_classifications: Array<'executive' | 'confidential'>;
   rules: { target_type: 'sticky_note' | 'annotation' | 'minute'; target_id: number; effect: 'include' | 'exclude' }[];
 }

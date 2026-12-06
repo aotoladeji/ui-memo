@@ -19,7 +19,10 @@ export const useAuth = create<AuthState>((set) => ({
   },
   load: async () => {
     if (!localStorage.getItem('ui_memo_token')) return set({ ready: true });
-    try { set({ me: (await api.get<Me>('/auth/me')).data, ready: true }); }
+    try {
+      const { data } = await api.get<Me>('/auth/me');
+      set({ me: data, ready: true, mustChangePassword: data.must_change_password ?? false });
+    }
     catch { set({ me: null, ready: true }); }
   },
   logout: async () => {

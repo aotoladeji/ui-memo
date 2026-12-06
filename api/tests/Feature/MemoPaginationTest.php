@@ -167,4 +167,182 @@ class MemoPaginationTest extends TestCase
         $this->assertFalse($page2->json('data.1.unread')); // Memo 2
         $this->assertTrue($page2->json('data.2.unread'));  // Memo 1
     }
+
+    public function test_calendar_filters_count_distinct_sent_and_received_memos(): void
+    {
+        $june = $this->seedMemo('June memo', 'sent', $this->receiver);
+        $june->update(['sent_at' => '2026-06-15 10:00:00']);
+        $june->recipients()->where('user_id', $this->receiver->id)->update(['delivered_at' => '2026-06-15 10:00:00']);
+        $july = $this->seedMemo('July memo', 'sent', $this->receiver);
+        $july->update(['sent_at' => '2026-07-01 10:00:00']);
+        $july->recipients()->where('user_id', $this->receiver->id)->update(['delivered_at' => '2026-07-01 10:00:00']);
+
+        Sanctum::actingAs($this->sender);
+        $this->getJson('/api/v1/memos?box=sent&period=month&date=2026-06-18&user_id='.$this->receiver->id)
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $june->id);
+        $this->getJson('/api/v1/memos?box=sent&period=week&date=2026-06-15&unit_id='.$this->receiver->unit_id)
+            ->assertOk()->assertJsonPath('meta.total', 1);
+        $this->getJson('/api/v1/memos?box=sent&period=year&date=2026-01-01')
+            ->assertOk()->assertJsonPath('meta.total', 2);
+
+        Sanctum::actingAs($this->receiver);
+        $this->getJson('/api/v1/memos?box=inbox&period=month&date=2026-06-30&user_id='.$this->sender->id)
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $june->id);
+        $this->getJson('/api/v1/memos?box=inbox&period=week&date=2026-06-30&unit_id='.$this->sender->unit_id)
+            ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $july->id);
+        $this->getJson('/api/v1/memos?box=inbox&period=month')->assertUnprocessable();
+        $this->getJson('/api/v1/memos?box=inbox&user_id='.$this->sender->id.'&unit_id='.$this->sender->unit_id)->assertUnprocessable();
+    }
+
+    public function test_granted_recipient_can_submit_private_draft_for_author_review(): void
+    {
+        $memo = $this->seedMemo('Original', 'draft');
+        Sanctum::actingAs($this->sender);
+        $this->postJson("/api/v1/memos/{$memo->id}/send", [
+            'recipient_ids' => [$this->receiver->id],
+            'editor_ids' => [$this->receiver->id],
+        ])->assertOk();
+        $this->getJson('/api/v1/memos?box=sent')->assertJsonPath('data.0.contribution_status', null);
+
+        Sanctum::actingAs($this->receiver);
+        $this->getJson('/api/v1/memos?box=inbox')->assertJsonPath('data.0.contribution_status', 'edit');
+        $contribution = $this->getJson("/api/v1/memos/{$memo->id}/contributions")->assertOk()->json('0.id');
+        $changes = ['subject' => 'Proposed subject', 'body' => 'Secretary draft', 'submit' => false];
+        $this->putJson("/api/v1/memos/{$memo->id}/contributions/{$contribution}", $changes)->assertOk();
+
+        Sanctum::actingAs($this->sender);
+        $this->getJson("/api/v1/memos/{$memo->id}/contributions")->assertJsonPath('0.body', null);
+        $this->postJson("/api/v1/memos/{$memo->id}/contributions/{$contribution}/accept", [
+            'subject' => 'Review', 'body' => 'Review', 'page_count' => 1, 'page_dims' => [['w' => 595, 'h' => 842]],
+        ])->assertStatus(409);
+
+        Sanctum::actingAs($this->receiver);
+        $this->putJson("/api/v1/memos/{$memo->id}/contributions/{$contribution}", [...$changes, 'submit' => true])->assertOk();
+        $this->putJson("/api/v1/memos/{$memo->id}/contributions/{$contribution}", $changes)->assertStatus(409);
+
+        Sanctum::actingAs($this->sender);
+        $this->getJson('/api/v1/memos?box=sent')->assertJsonPath('data.0.contribution_status', 'review');
+        $this->getJson("/api/v1/memos/{$memo->id}/contributions")->assertJsonPath('0.body', 'Secretary draft');
+        $result = $this->postJson("/api/v1/memos/{$memo->id}/contributions/{$contribution}/accept", [
+            'subject' => 'Final subject', 'body' => 'Fine tuned', 'page_count' => 1, 'page_dims' => [['w' => 595, 'h' => 842]],
+        ])->assertCreated();
+        $revised = Memo::findOrFail($result->json('id'));
+        $this->assertSame('draft', $revised->status);
+        $this->assertSame($this->sender->id, $revised->created_by);
+        $this->assertSame('Fine tuned', $revised->document->template_data['body']);
+        $this->assertSame('Body', $memo->fresh()->document->template_data['body']);
+        $this->assertSame('Original', $memo->fresh()->subject);
+        $this->postJson("/api/v1/memos/{$memo->id}/contributions/{$contribution}/accept", [
+            'subject' => 'Again', 'body' => 'Again', 'page_count' => 1, 'page_dims' => [['w' => 595, 'h' => 842]],
+        ])->assertStatus(409);
+    }
+
+    public function test_editing_requires_explicit_grant_and_a_delivered_memo(): void
+    {
+        $memo = $this->seedMemo('No permission', 'draft');
+        Sanctum::actingAs($this->sender);
+        $this->postJson("/api/v1/memos/{$memo->id}/send", [
+            'recipient_ids' => [$this->receiver->id],
+            'editor_ids' => [$this->sender->id],
+        ])->assertUnprocessable();
+        $this->postJson("/api/v1/memos/{$memo->id}/send", ['recipient_ids' => [$this->receiver->id]])->assertOk();
+        Sanctum::actingAs($this->receiver);
+        $this->getJson("/api/v1/memos/{$memo->id}/contributions")->assertOk()->assertExactJson([]);
+        $this->patchJson("/api/v1/memos/{$memo->id}/template", ['subject' => 'Unauthorized'])->assertForbidden();
+
+        $other = $this->seedMemo('Pending delivery', 'draft');
+        Sanctum::actingAs($this->sender);
+        $approver = User::forceCreate([
+            'staff_no' => 'ST003', 'name' => 'Approver', 'email' => 'approver@ui.edu.ng',
+            'password' => 'password123', 'unit_id' => $this->sender->unit_id, 'role' => 'staff', 'is_active' => true,
+        ]);
+        $this->postJson("/api/v1/memos/{$other->id}/send", [
+            'recipient_ids' => [$this->receiver->id], 'thru_user_ids' => [$approver->id], 'editor_ids' => [$this->receiver->id],
+        ])->assertOk();
+        Sanctum::actingAs($this->receiver);
+        $this->getJson("/api/v1/memos/{$other->id}/contributions")->assertNotFound();
+    }
+
+    public function test_forwarded_template_can_be_granted_and_returned_to_the_forwarder(): void
+    {
+        $memo = $this->seedMemo('Forwarded memo', 'sent', $this->receiver);
+        $editor = User::forceCreate([
+            'staff_no' => 'ST004', 'name' => 'Editor', 'email' => 'editor@ui.edu.ng',
+            'password' => 'password123', 'unit_id' => $this->sender->unit_id, 'role' => 'staff', 'is_active' => true,
+        ]);
+        Sanctum::actingAs($this->receiver);
+        $forward = $this->postJson("/api/v1/memos/{$memo->id}/forward", [
+            'recipient_ids' => [$editor->id], 'editor_ids' => [$editor->id],
+            'include_annotations' => true, 'note_mode' => 'all',
+        ])->assertCreated();
+        $this->assertNotNull($forward->json('forward_id'));
+
+        Sanctum::actingAs($editor);
+        $id = $this->getJson("/api/v1/memos/{$memo->id}/contributions")->assertOk()->json('0.id');
+        $this->putJson("/api/v1/memos/{$memo->id}/contributions/{$id}", [
+            'subject' => 'Forwarded revision', 'body' => 'Contribution', 'submit' => true,
+        ])->assertOk();
+        Sanctum::actingAs($this->sender);
+        $this->getJson("/api/v1/memos/{$memo->id}/contributions")->assertExactJson([]);
+        Sanctum::actingAs($this->receiver);
+        $response = $this->postJson("/api/v1/memos/{$memo->id}/contributions/{$id}/accept", [
+            'subject' => 'Forwarded revision', 'body' => 'Fine tuned', 'page_count' => 1,
+            'page_dims' => [['w' => 595, 'h' => 842]],
+        ])->assertCreated();
+        $draft = Memo::findOrFail($response->json('id'));
+        $this->assertSame($this->receiver->id, $draft->created_by);
+        $this->assertSame($this->receiver->name, $draft->document->template_data['from_name']);
+        $this->assertSame('Body', $memo->fresh()->document->template_data['body']);
+    }
+
+    public function test_permission_cannot_be_used_by_another_recipient_or_for_an_uploaded_file(): void
+    {
+        $other = User::forceCreate([
+            'staff_no' => 'ST005', 'name' => 'Other', 'email' => 'other@ui.edu.ng',
+            'password' => 'password123', 'unit_id' => $this->sender->unit_id, 'role' => 'staff', 'is_active' => true,
+        ]);
+        $memo = $this->seedMemo('Private contribution', 'draft');
+        Sanctum::actingAs($this->sender);
+        $this->postJson("/api/v1/memos/{$memo->id}/send", [
+            'recipient_ids' => [$this->receiver->id, $other->id], 'editor_ids' => [$this->receiver->id],
+        ])->assertOk();
+        $id = $memo->contributions()->firstOrFail()->id;
+        Sanctum::actingAs($other);
+        $this->getJson("/api/v1/memos/{$memo->id}/contributions")->assertExactJson([]);
+        $this->putJson("/api/v1/memos/{$memo->id}/contributions/{$id}", [
+            'subject' => 'Spoof', 'body' => 'Spoof', 'submit' => true,
+        ])->assertNotFound();
+
+        $file = $this->seedMemo('Uploaded file', 'draft');
+        $file->document->update(['kind' => 'file']);
+        Sanctum::actingAs($this->sender);
+        $this->postJson("/api/v1/memos/{$file->id}/send", [
+            'recipient_ids' => [$this->receiver->id], 'editor_ids' => [$this->receiver->id],
+        ])->assertUnprocessable();
+        $this->assertSame('draft', $file->fresh()->status);
+    }
+
+    public function test_sent_filter_matches_recipient_and_date_on_the_same_route(): void
+    {
+        $memo = $this->seedMemo('Multiple sends', 'sent', $this->receiver);
+        $memo->update(['sent_at' => '2026-06-15 10:00:00']);
+        $other = User::forceCreate([
+            'staff_no' => 'ST006', 'name' => 'Other', 'email' => 'other2@ui.edu.ng',
+            'password' => 'password123', 'unit_id' => $this->sender->unit_id, 'role' => 'staff', 'is_active' => true,
+        ]);
+        $origin = $memo->routes()->where('kind', 'origin')->firstOrFail();
+        $forward = MemoRoute::create([
+            'memo_id' => $memo->id, 'parent_route_id' => $origin->id, 'depth' => 1,
+            'path' => '/1/2/', 'kind' => 'forward', 'from_user_id' => $this->sender->id,
+            'created_at' => '2026-07-15 10:00:00',
+        ]);
+        MemoRecipient::create(['memo_id' => $memo->id, 'route_id' => $forward->id, 'user_id' => $other->id, 'recipient_type' => 'to']);
+        Sanctum::actingAs($this->sender);
+        $this->getJson('/api/v1/memos?box=sent&period=month&date=2026-06-15&user_id='.$other->id)
+            ->assertOk()->assertJsonPath('meta.total', 0);
+        $this->getJson('/api/v1/memos?box=sent&period=month&date=2026-07-15&user_id='.$other->id)
+            ->assertOk()->assertJsonPath('meta.total', 1);
+        $this->getJson('/api/v1/memos?box=sent&period=year&date=2026-01-01')
+            ->assertOk()->assertJsonPath('meta.total', 1);
+    }
 }

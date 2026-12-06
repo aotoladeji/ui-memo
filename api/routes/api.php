@@ -1,11 +1,13 @@
 <?php
 
-use App\Http\Controllers\Api\V1\{AnnotationController, AuthController, ForwardController, MemoController, MemoTrackingController, MinuteController, NoteController, UnitDirectoryController, UserDirectoryController};
+use App\Http\Controllers\Api\V1\{AnnotationController, AuthController, ForwardController, MemoController, MemoContributionController, MemoTrackingController, MinuteController, NoteController, UnitDirectoryController, UserDirectoryController};
 use App\Http\Controllers\Api\V1\Admin\{OrgController, UserAdminController};
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
     Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1');
+    Route::post('auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1');
 
     Route::middleware(['auth:sanctum', 'require.password.change'])->group(function () {
         Route::get('auth/me', [AuthController::class, 'me']);
@@ -22,6 +24,9 @@ Route::prefix('v1')->group(function () {
         Route::patch('memos/{memo}/template', [MemoController::class, 'updateTemplate']);
         Route::get('memos/{memo}/file', [MemoController::class, 'file']);
         Route::post('memos/{memo}/send', [MemoController::class, 'send']);
+        Route::get('memos/{memo}/contributions', [MemoContributionController::class, 'index']);
+        Route::put('memos/{memo}/contributions/{contribution}', [MemoContributionController::class, 'save']);
+        Route::post('memos/{memo}/contributions/{contribution}/accept', [MemoContributionController::class, 'accept']);
         Route::post('memos/{memo}/complete', [ForwardController::class, 'complete']);
 
         // Annotations, notes, replies

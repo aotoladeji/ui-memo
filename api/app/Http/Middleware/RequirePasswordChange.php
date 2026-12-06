@@ -18,7 +18,7 @@ class RequirePasswordChange
         
         if ($user && $user->must_change_password) {
             // Allow only the change-password endpoint
-            if (!$request->is('api/v1/auth/change-password')) {
+            if (!$request->is('api/v1/auth/change-password', 'api/v1/auth/me', 'api/v1/auth/logout')) {
                 return response()->json([
                     'message' => 'You must change your password before accessing other features.',
                     'must_change_password' => true

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300" viewBox="0 0 900 300" font-family="Arial, sans-serif">
+  <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs>
+  <rect width="900" height="300" fill="#f8fafc"/>
+  <text x="450" y="30" font-size="18" font-weight="bold" text-anchor="middle" fill="#0f172a">Sending a memo THRU people (in order)</text>
+  <g font-size="14" text-anchor="middle" fill="#fff" font-weight="bold">
+    <rect x="20" y="80" width="150" height="70" rx="12" fill="#2563eb"/><text x="95" y="110">Sender</text><text x="95" y="132" font-size="12" font-weight="normal">writes and sends</text>
+    <rect x="215" y="80" width="150" height="70" rx="12" fill="#7c3aed"/><text x="290" y="110">Thru person 1</text><text x="290" y="132" font-size="12" font-weight="normal">sees it first</text>
+    <rect x="410" y="80" width="150" height="70" rx="12" fill="#7c3aed"/><text x="485" y="110">Thru person 2</text><text x="485" y="132" font-size="12" font-weight="normal">sees it second</text>
+    <rect x="605" y="80" width="150" height="70" rx="12" fill="#16a34a"/><text x="680" y="110">Final person</text><text x="680" y="132" font-size="12" font-weight="normal">the “To” person</text>
+  </g>
+  <g stroke="#475569" stroke-width="2" marker-end="url(#a)"><line x1="170" y1="115" x2="213" y2="115"/><line x1="365" y1="115" x2="408" y2="115"/><line x1="560" y1="115" x2="603" y2="115"/></g>
+  <g font-size="13" fill="#334155">
+    <text x="20" y="200">• The final person cannot see the memo until the last Thru person forwards it.</text>
+    <text x="20" y="224">• Each Thru person can add notes or minutes, then press “Forward to next approver”.</text>
+    <text x="20" y="248">• When forwarding you choose, item by item, what the next person may see.</text>
+    <text x="20" y="272">• Everyone in the list gets a Delivered / Read status you can check under Sent.</text>
+  </g>
+</svg>

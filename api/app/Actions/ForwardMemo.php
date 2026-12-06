@@ -2,7 +2,7 @@
 
 namespace App\Actions;
 
-use App\Models\{AuditLog, Memo, MemoRecipient, MemoRoute, User};
+use App\Models\{AuditLog, Memo, MemoContribution, MemoRecipient, MemoRoute, User};
 use App\Services\{ChainVisibility, RoutingGuard};
 use Illuminate\Support\Facades\DB;
 
@@ -25,6 +25,11 @@ class ForwardMemo
 
             // 2. Forwarding is peer-to-peer. Tighten here if governance forbids leaving the unit.
             $this->guard->assertCanSend($sender, 'peer', $in['recipient_ids']);
+            $editorIds = array_values(array_unique(array_map('intval', $in['editor_ids'] ?? [])));
+            if ($editorIds) {
+                abort_if($memo->document?->kind !== 'template', 422, 'Only template memos can be sent for editing.');
+                abort_if(array_diff($editorIds, $in['recipient_ids']) || in_array($sender->id, $editorIds, true), 422, 'Editors must be selected recipients.');
+            }
 
             // 3. A sender can only reference (include or exclude) what they can see themselves.
             $seen = $this->vis->visibleIds($memo, $sender, $parent->id);
@@ -53,8 +58,16 @@ class ForwardMemo
                 MemoRecipient::create(['memo_id' => $memo->id, 'route_id' => $route->id, 'user_id' => $uid,
                                        'recipient_type' => 'to', 'delivered_at' => now()]);
             }
+            foreach ($editorIds as $editorId) {
+                MemoContribution::create([
+                    'memo_id' => $memo->id, 'route_id' => $route->id,
+                    'grantor_id' => $sender->id, 'editor_id' => $editorId,
+                    'subject' => $memo->subject, 'body' => $memo->document->template_data['body'] ?? '',
+                ]);
+            }
             AuditLog::record($memo, $sender, 'memo.forwarded', [
                 'route_id' => $route->id, 'to' => $in['recipient_ids'],
+                'editor_ids' => $editorIds,
                 'mask' => ['annotations' => $route->annotation_mode, 'notes' => $route->note_mode,
                            'classes' => $route->hidden_classifications, 'rules' => $in['rules'] ?? []],
             ]);

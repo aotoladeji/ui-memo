@@ -8,3 +8,5 @@ api/bootstrap/cache/*.php
 database.sqlite
 web/coverage
 .agents/tasks/
+/build/wasmer/
+/build/wasmer-pending/

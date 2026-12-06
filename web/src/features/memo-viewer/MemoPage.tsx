@@ -15,6 +15,7 @@ import { NotesAndMinutesPanel } from './components/NotesAndMinutesPanel';
 import { ForwardModal } from './components/ForwardModal/ForwardModal';
 import { SendDialog } from './components/SendDialog';
 import { TrackingTimeline } from './components/TrackingTimeline';
+import { Contributions } from './components/Contributions';
 import { MemoTemplate, A4 } from '@/shared/memoTemplate';
 
 export default function MemoPage() {
@@ -166,6 +167,7 @@ export default function MemoPage() {
             <CheckCheck size={16} /> Tracking{trackingLoading ? '…' : ''}
           </button>
         )}
+        {!isDraft && isTemplate && <Contributions memoId={data.memo.id} userId={me.id} />}
         <button className="btn btn-ghost" onClick={() => window.print()} title="Print memo">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="6 9 6 2 18 2 18 9"></polyline>
@@ -207,7 +209,7 @@ export default function MemoPage() {
         )}
       </div>
 
-      <ForwardModal open={fwd} onClose={() => setFwd(false)} onForwarded={() => { setMsg('Forwarded.'); qc.invalidateQueries({ queryKey: ['memos'] }); }} />
+      <ForwardModal open={fwd} isTemplate={isTemplate} onClose={() => setFwd(false)} onForwarded={() => { setMsg('Forwarded.'); qc.invalidateQueries({ queryKey: ['memos'] }); }} />
       <ForwardModal
         open={thruForwardOpen}
         onClose={() => setThruForwardOpen(false)}
@@ -218,7 +220,7 @@ export default function MemoPage() {
           qc.invalidateQueries({ queryKey: ['memos'] });
         }}
       />
-      <SendDialog open={sendOpen} onClose={() => setSendOpen(false)} memoId={data.memo.id} routing={data.memo.routing_type}
+      <SendDialog open={sendOpen} onClose={() => setSendOpen(false)} memoId={data.memo.id} routing={data.memo.routing_type} isTemplate={isTemplate}
         onSent={() => { qc.invalidateQueries({ queryKey: ['memos'] }); refetch(); nav('/sent'); }} />
     </div>
   );
