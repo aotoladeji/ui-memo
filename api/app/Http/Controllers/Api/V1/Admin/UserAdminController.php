@@ -144,6 +144,12 @@ class UserAdminController extends Controller
         // Store file temporarily with a unique name
         $filename = 'import_' . time() . '_' . uniqid() . '.' . $file->getClientOriginalExtension();
         $filePath = $file->storeAs('temp', $filename);
+
+        // Fast path: skip parsing; import-process reads the file once and validates headers there.
+        if ($r->boolean('skip_preview')) {
+            return response()->json(['success' => true, 'file_path' => $filePath]);
+        }
+
         $fullPath = storage_path('app/' . $filePath);
 
         $importer = new UsersImport();
@@ -157,45 +163,101 @@ class UserAdminController extends Controller
         return response()->json($result);
     }
 
-    /** SuperAdmin only. Process the full file and import all users. */
+    /**
+     * SuperAdmin only. Imports the next batch of rows from an uploaded file.
+     * Progress (offset + totals) is persisted beside the file, so a stopped import resumes where it left off.
+     */
     public function importProcess(Request $r)
     {
-        // Increase limits significantly for large imports
-        set_time_limit(1800); // 30 minutes
-        ini_set('memory_limit', '2048M'); // 2GB
-        ini_set('max_execution_time', '1800');
-        
-        $r->validate([
-            'file_path' => 'required|string',
+        set_time_limit(300);
+        ini_set('memory_limit', '1024M');
+
+        $d = $r->validate([
+            'file_path' => ['required', 'string', 'regex:#^temp/import_[A-Za-z0-9_.]+$#'],
+            'limit' => 'nullable|integer|min:1|max:200',
         ]);
 
-        $filePath = storage_path('app/' . $r->input('file_path'));
-        
+        $filePath = storage_path('app/' . $d['file_path']);
         if (!file_exists($filePath)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'File not found. Please upload again.',
-            ], 400);
+            return response()->json(['success' => false, 'message' => 'File not found. Please upload again.'], 400);
         }
 
-        $importer = new UsersImport();
-        
-        // Re-read the full file (not just preview)
-        $fileResult = $importer->import($filePath);
-        
-        if (!$fileResult['success']) {
-            return response()->json($fileResult, 400);
-        }
-        
-        // Get ALL rows from the file, not just preview
-        $allRows = $importer->getAllRows();
-        
-        // Process all rows
-        $result = $importer->process($allRows, $r->user());
-        
-        // Clean up temp file
-        @unlink($filePath);
+        $rowsFile = $filePath . '.rows.json';
+        $stateFile = $filePath . '.state.json';
 
-        return response()->json($result);
+        // Parse the spreadsheet once; later batches read the cached rows.
+        if (!file_exists($rowsFile)) {
+            $importer = new UsersImport();
+            $fileResult = $importer->import($filePath);
+            if (!$fileResult['success']) {
+                return response()->json($fileResult, 400);
+            }
+            file_put_contents($rowsFile, json_encode($importer->getAllRows()));
+        }
+        $rows = json_decode(file_get_contents($rowsFile), true) ?: [];
+
+        $state = file_exists($stateFile) ? json_decode(file_get_contents($stateFile), true) : null;
+        $state ??= ['offset' => 0, 'imported' => 0, 'failed' => 0, 'errors' => [],
+                    'mapping' => ['faculties_created' => [], 'departments_created' => [], 'units_created' => []]];
+        $total = count($rows);
+
+        if ($state['offset'] < $total) {
+            $batch = array_slice($rows, $state['offset'], $d['limit'] ?? 25);
+            $result = (new UsersImport())->process($batch, $r->user());
+
+            if (!$result['success']) {
+                return response()->json($result + ['processed' => $state['offset'], 'total' => $total], 500);
+            }
+
+            $state['offset'] += count($batch);
+            $state['imported'] += $result['imported'];
+            $state['failed'] += $result['failed'];
+            $state['errors'] = array_merge($state['errors'], $result['errors']);
+            foreach ($result['mapping'] as $k => $v) {
+                $state['mapping'][$k] = array_values(array_unique(array_merge($state['mapping'][$k], $v)));
+            }
+            file_put_contents($stateFile, json_encode($state));
+        }
+
+        $done = $state['offset'] >= $total;
+        $response = [
+            'success' => true,
+            'done' => $done,
+            'processed' => $state['offset'],
+            'total' => $total,
+            'imported' => $state['imported'],
+            'failed' => $state['failed'],
+        ];
+        if ($done) {
+            $response += ['errors' => $state['errors'], 'mapping' => $state['mapping']];
+            @unlink($filePath);
+            @unlink($rowsFile);
+            @unlink($stateFile);
+        }
+
+        return response()->json($response);
+    }
+
+    /** SuperAdmin only. Reports an unfinished import so the UI can offer to resume it. */
+    public function importStatus(Request $r)
+    {
+        $d = $r->validate(['file_path' => ['required', 'string', 'regex:#^temp/import_[A-Za-z0-9_.]+$#']]);
+        $filePath = storage_path('app/' . $d['file_path']);
+        if (!file_exists($filePath)) {
+            return response()->json(['resumable' => false]);
+        }
+        $rowsFile = $filePath . '.rows.json';
+        $stateFile = $filePath . '.state.json';
+        $state = file_exists($stateFile) ? json_decode(file_get_contents($stateFile), true) : null;
+        $total = file_exists($rowsFile) ? count(json_decode(file_get_contents($rowsFile), true) ?: []) : null;
+
+        return response()->json([
+            'resumable' => true,
+            'processed' => $state['offset'] ?? 0,
+            'total' => $total,
+            'imported' => $state['imported'] ?? 0,
+            'failed' => $state['failed'] ?? 0,
+        ]);
     }
 }
+

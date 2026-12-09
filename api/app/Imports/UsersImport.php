@@ -18,7 +18,9 @@ class UsersImport
     public function import(string $filePath): array
     {
         try {
-            $spreadsheet = IOFactory::load($filePath);
+            $reader = IOFactory::createReaderForFile($filePath);
+            $reader->setReadDataOnly(true); // skip styles/formatting: faster and lighter on memory
+            $spreadsheet = $reader->load($filePath);
             $sheet = $spreadsheet->getActiveSheet();
             $rows = $sheet->toArray();
 
@@ -126,12 +128,16 @@ class UsersImport
         return $this->allRows;
     }
 
-    public function process(array $previewData, User $actor): array
+    /** @param callable|null $onProgress fn(int $processed, int $total, int $imported, int $failed): void */
+    public function process(array $previewData, User $actor, ?callable $onProgress = null): array
     {
+        $total = count($previewData);
+        $processed = 0;
+        $step = max(1, (int) ceil($total / 100));
         $imported = 0;
         $failed = 0;
         $errors = [];
-        $defaultPassword = env('IMPORT_DEFAULT_PASSWORD', 'UI@2026');
+        $defaultPassword = Hash::make(env('IMPORT_DEFAULT_PASSWORD', 'UI@2026')); // hash once; the model's hashed cast skips already-hashed values
         $facultiesCreated = [];
         $departmentsCreated = [];
         $unitsCreated = [];
@@ -140,6 +146,11 @@ class UsersImport
         
         try {
             foreach ($previewData as $item) {
+                if ($onProgress && $processed > 0 && $processed % $step === 0) {
+                    $onProgress($processed, $total, $imported, $failed);
+                }
+                $processed++;
+
                 $row = $item['row'];
                 $data = $item['data'];
 
@@ -228,6 +239,7 @@ class UsersImport
             }
 
             DB::commit();
+            $onProgress && $onProgress($total, $total, $imported, $failed);
             
             return [
                 'success' => true,

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/shared/api';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
@@ -8,6 +8,14 @@ import { Upload, UserPlus, Pencil, Trash2, ChevronLeft, ChevronRight } from 'luc
 interface Row { id: number; name: string; staff_no: string; email: string; role: string; position: string | null; is_active: boolean; is_executive: boolean; can_send_global_broadcast: boolean; unit_id: number; unit?: { id: number; name: string } }
 interface PreviewRow { row: number; data: { staff_no: string; name: string; email: string; faculty: string; department: string; designation: string; category: string } }
 interface ImportResult { success: boolean; preview?: PreviewRow[]; total?: number; preview_count?: number; file_path?: string; message?: string; imported?: number; failed?: number; errors?: any[]; mapping?: { faculties_created: string[]; departments_created: string[]; units_created: string[] } }
+interface ImportProgress { processed: number; total: number; imported: number; failed: number }
+interface ImportBatch extends ImportProgress { success: boolean; done: boolean; errors?: any[]; mapping?: ImportResult['mapping']; message?: string }
+interface ResumeInfo extends ImportProgress { resumable: boolean; file_path: string }
+
+const IMPORT_FILE_KEY = 'ui_memo_pending_import';
+const BATCH_SIZE = 25;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 interface PaginatedResponse { data: Row[]; current_page: number; last_page: number; per_page: number; total: number; from: number; to: number }
 interface OrgFaculty { departments: { units: { id: number; name: string }[] }[] }
 
@@ -18,6 +26,23 @@ const fetchUnits = async () => {
   const { data } = await api.get<OrgFaculty[]>('/admin/org');
   return data.flatMap((faculty) => faculty.departments.flatMap((department) => department.units));
 };
+
+function ProgressBar({ percent, label }: { percent: number | null; label: string }) {
+  return (
+    <div className="mt-3" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
+      <div className="flex justify-between text-sm mb-1">
+        <span>{label}</span>
+        {percent !== null && <span className="font-semibold">{percent}%</span>}
+      </div>
+      <div className="h-3 w-full overflow-hidden rounded-full bg-surface-line">
+        <div
+          className={`h-full rounded-full bg-brand-600 transition-all duration-300 ${percent === null ? 'w-1/3 animate-pulse' : ''}`}
+          style={percent === null ? undefined : { width: `${percent}%` }}
+        />
+      </div>
+    </div>
+  );
+}
 
 export default function PeoplePage() {
   useDocumentTitle('People');
@@ -32,6 +57,10 @@ export default function PeoplePage() {
   const [previewData, setPreviewData] = useState<PreviewRow[] | null>(null);
   const [filePath, setFilePath] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [uploadPercent, setUploadPercent] = useState(0);
+  const [progress, setProgress] = useState<ImportProgress | null>(null);
+  const [resumeInfo, setResumeInfo] = useState<ResumeInfo | null>(null);
+  const cancelRef = useRef(false);
   
   const queryClient = useQueryClient();
   
@@ -52,13 +81,21 @@ export default function PeoplePage() {
     mutationFn: async (file: File) => {
       const formData = new FormData();
       formData.append('file', file);
-      return (await api.post<ImportResult>('/admin/users/import-preview', formData, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
+      formData.append('skip_preview', '1');
+      setUploadPercent(0);
+      return (await api.post<ImportResult>('/admin/users/import-preview', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        onUploadProgress: (e) => setUploadPercent(e.total ? Math.round((e.loaded / e.total) * 100) : 0),
+      })).data;
     },
     onSuccess: (data) => {
-      if (data.success && data.preview) {
-        setPreviewData(data.preview);
-        setFilePath(data.file_path || null);
+      if (data.success && data.file_path) {
+        setFilePath(data.file_path);
+        localStorage.setItem(IMPORT_FILE_KEY, data.file_path);
+        setPreviewData([]);
         setImportResult(null);
+        setProgress({ processed: 0, total: 0, imported: 0, failed: 0 });
+        processMutation.mutate(data.file_path); // import starts right after upload
       } else {
         alert(data.message || 'Failed to process file');
       }
@@ -68,21 +105,67 @@ export default function PeoplePage() {
     },
   });
 
+  // Imports run as short batches; the server remembers the offset, so re-running continues where it stopped.
   const processMutation = useMutation({
     mutationFn: async (file_path: string) => {
-      return (await api.post<ImportResult>('/admin/users/import-process', { file_path })).data;
+      cancelRef.current = false;
+      for (;;) {
+        let batch: ImportBatch | null = null;
+        for (let attempt = 1; !batch; attempt++) {
+          try {
+            batch = (await api.post<ImportBatch>('/admin/users/import-process', { file_path, limit: BATCH_SIZE }, { timeout: 120000 })).data;
+          } catch (e: any) {
+            const status = e.response?.status;
+            if ((status && status < 500) || attempt >= 5 || cancelRef.current) throw e;
+            await sleep(2000 * attempt);
+          }
+        }
+        setProgress({ processed: batch.processed, total: batch.total, imported: batch.imported, failed: batch.failed });
+        if (batch.done) return batch;
+        if (cancelRef.current) throw new Error('Import paused. Resume to continue where it stopped.');
+      }
     },
     onSuccess: (data) => {
-      setImportResult(data);
+      localStorage.removeItem(IMPORT_FILE_KEY);
+      setImportResult({ success: true, imported: data.imported, failed: data.failed, errors: data.errors, mapping: data.mapping });
       setPreviewData(null);
       setFilePath(null);
+      setResumeInfo(null);
+      setProgress(null);
       queryClient.invalidateQueries({ queryKey: ['admin-people'] });
     },
     onError: (error: any) => {
-      alert(error.response?.data?.message || 'Failed to import users');
+      queryClient.invalidateQueries({ queryKey: ['admin-people'] });
+      if (error.response?.status === 400) {
+        localStorage.removeItem(IMPORT_FILE_KEY);
+        setFilePath(null);
+        setPreviewData(null);
+        setResumeInfo(null);
+        setProgress(null);
+      }
+      if (cancelRef.current && !error.response) return;
+      alert(error.response?.data?.message || error.message || 'Import stopped. Click Resume to continue where it stopped.');
     },
   });
 
+  // Offer to resume an unfinished import (e.g. after a timeout or page reload).
+  useEffect(() => {
+    const saved = localStorage.getItem(IMPORT_FILE_KEY);
+    if (!showImportModal || !saved || previewData || processMutation.isPending) return;
+    api.get<ResumeInfo>('/admin/users/import-status', { params: { file_path: saved } })
+      .then(({ data }) => {
+        if (data.resumable) { setResumeInfo({ ...data, file_path: saved }); }
+        else { localStorage.removeItem(IMPORT_FILE_KEY); setResumeInfo(null); }
+      })
+      .catch(() => setResumeInfo(null));
+  }, [showImportModal, previewData, importResult, processMutation.isPending]);
+
+  const handleResume = () => {
+    if (!resumeInfo) return;
+    setFilePath(resumeInfo.file_path);
+    setProgress({ processed: resumeInfo.processed, total: resumeInfo.total ?? 0, imported: resumeInfo.imported, failed: resumeInfo.failed });
+    processMutation.mutate(resumeInfo.file_path);
+  };
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -100,10 +183,13 @@ export default function PeoplePage() {
   };
 
   const handleCloseModal = () => {
+    cancelRef.current = true; // pauses a running import after the current batch; progress is kept on the server
     setShowImportModal(false);
     setPreviewData(null);
     setFilePath(null);
     setImportResult(null);
+    setProgress(null);
+    setUploadPercent(0);
   };
 
   const handleEditClick = (user: Row) => {
@@ -269,53 +355,49 @@ export default function PeoplePage() {
 
           {!previewData && !importResult && (
             <div>
+              {resumeInfo && (
+                <div className="mb-3 rounded bg-yellow-50 p-3 text-sm text-yellow-900">
+                  <p className="font-semibold">Unfinished import found</p>
+                  <p>{resumeInfo.processed} of {resumeInfo.total ?? '?'} rows processed ({resumeInfo.imported} imported, {resumeInfo.failed} failed).</p>
+                  <button onClick={handleResume} className="btn-primary mt-2" disabled={processMutation.isPending}>
+                    {processMutation.isPending ? 'Importing...' : 'Resume Import'}
+                  </button>
+                  {progress && (
+                    <ProgressBar
+                      percent={progress.total > 0 ? Math.round((progress.processed / progress.total) * 100) : null}
+                      label={progress.total > 0 ? `Imported ${progress.processed} of ${progress.total} rows` : 'Reading file…'}
+                    />
+                  )}
+                </div>
+              )}
               <label className="btn btn-primary w-full cursor-pointer text-center">
                 <Upload size={18} className="inline mr-2" />
-                {uploadMutation.isPending ? 'Uploading...' : 'Choose Excel File'}
+                {uploadMutation.isPending ? (uploadPercent < 100 ? `Uploading... ${uploadPercent}%` : 'Reading file...') : 'Choose Excel File'}
                 <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFileUpload} className="hidden" disabled={uploadMutation.isPending} />
               </label>
+              {uploadMutation.isPending && (
+                <ProgressBar percent={uploadPercent < 100 ? uploadPercent : null} label={uploadPercent < 100 ? 'Uploading file' : 'Starting import'} />
+              )}
             </div>
           )}
 
           {previewData && (
             <div>
-              <h3 className="font-semibold mb-2">Preview ({previewData.length} rows shown)</h3>
-              {previewData.length >= 100 && (
-                <div className="mb-2 rounded bg-yellow-50 p-2 text-sm text-yellow-900">
-                  <p>⚠️ Showing first 100 rows only. All rows will be imported when you confirm.</p>
+              <h3 className="font-semibold mb-2">Importing staff</h3>
+              {progress && (
+                <div className="mt-4">
+                  <ProgressBar
+                    percent={progress.total > 0 ? Math.round((progress.processed / progress.total) * 100) : null}
+                    label={progress.total > 0 ? `Imported ${progress.processed} of ${progress.total} rows` : 'Reading file…'}
+                  />
+                  <p className="text-xs text-ink-soft mt-1">Imported: {progress.imported} | Failed: {progress.failed}</p>
                 </div>
               )}
-              <div className="max-h-96 overflow-y-auto border border-surface-line rounded">
-                <table className="w-full text-sm">
-                  <thead className="bg-surface sticky top-0">
-                    <tr>
-                      <th className="p-2 text-left">Row</th>
-                      <th className="p-2 text-left">Staff No</th>
-                      <th className="p-2 text-left">Name</th>
-                      <th className="p-2 text-left">Email</th>
-                      <th className="p-2 text-left">Faculty</th>
-                      <th className="p-2 text-left">Department</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {previewData.map((item) => (
-                      <tr key={item.row} className="border-t border-surface-line">
-                        <td className="p-2">{item.row}</td>
-                        <td className="p-2">{item.data.staff_no}</td>
-                        <td className="p-2">{item.data.name}</td>
-                        <td className="p-2">{item.data.email}</td>
-                        <td className="p-2">{item.data.faculty || '—'}</td>
-                        <td className="p-2">{item.data.department || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
               <div className="flex gap-2 mt-4">
                 <button onClick={handleImportConfirm} className="btn-primary flex-1" disabled={processMutation.isPending}>
-                  {processMutation.isPending ? 'Importing...' : 'Confirm Import'}
+                  {processMutation.isPending ? 'Importing...' : progress && progress.processed > 0 ? 'Resume Import' : 'Confirm Import'}
                 </button>
-                <button onClick={handleCloseModal} className="btn flex-1">Cancel</button>
+                <button onClick={handleCloseModal} className="btn flex-1">{processMutation.isPending ? 'Pause' : 'Close'}</button>
               </div>
             </div>
           )}

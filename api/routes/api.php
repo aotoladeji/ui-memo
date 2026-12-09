@@ -83,6 +83,7 @@ Route::prefix('v1')->group(function () {
                 Route::delete('admins/{user}/scopes/{scope}', [UserAdminController::class, 'removeScope']);
                 Route::post('users/import-preview', [UserAdminController::class, 'importPreview']);
                 Route::post('users/import-process', [UserAdminController::class, 'importProcess']);
+                Route::get('users/import-status', [UserAdminController::class, 'importStatus']);
             });
         });
     });
