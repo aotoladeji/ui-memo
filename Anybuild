@@ -1,0 +1,14 @@
+load("//anybuild/tools:php.bzl", "php_build", "php_config", "php_serve")
+
+config = php_config(
+    schema = 1,
+    php_version = "8.3",
+    commands = {
+        "install": "composer install --working-dir=api --no-dev --no-interaction && npm install --prefix web",
+        "build": "npm run build --prefix web && rm -rf build/wasmer/app && mkdir -p build/wasmer/app/public && cp -R api/. build/wasmer/app/ && cp -R web/dist/. build/wasmer/app/public/",
+        "start": "php -S 0.0.0.0:8080 -t build/wasmer/app/public",
+    },
+)
+
+build = php_build(config)
+php_serve(build, config)
