@@ -11,4 +11,4 @@ config = php_config(
 )
 
 build = php_build(config)
-php_serve(build, config)
+php_serve(config, build)
