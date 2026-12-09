@@ -1,6 +1,6 @@
 kind: wasmer.io/App.v0
 name: ui-memo
-owner: replace-with-wasmer-username
+owner: aot_oladeji
 package: .
 
 env:
