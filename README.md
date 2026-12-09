@@ -244,6 +244,10 @@ not been tested on Wasmer. Verify these on a non-production app first. Do not
 deploy confidential memos until database TLS and access controls have been
 independently verified.
 
+**Novice step-by-step guide:** see **[docs/WASMER_DEPLOYMENT_GUIDE.md](./docs/WASMER_DEPLOYMENT_GUIDE.md)**.
+
+Quick summary:
+
 1. Install Node.js, npm, PHP with Composer's required extensions (including GD
    and ZIP), Composer and the Wasmer CLI. Edit `owner` and, if necessary, the
    unique app `name` in `app.yaml`. The configuration requests a managed MySQL
@@ -296,6 +300,8 @@ Each build refuses to overwrite an existing `build/wasmer` or
 `build/wasmer-pending` before retrying. Before rebuilding a successful release,
 remove `build/wasmer` after reviewing it. Do not deploy a failed build.
 
+`.wasmerignore` is included to keep the deploy upload focused on the Wasmer package files (`wasmer.toml`, `app.yaml`, and the staged `build/wasmer/app` payload).
+
 ### Build for Production
 
 ```bash
@@ -323,6 +329,7 @@ See **[BACKEND_INTEGRATION.md](./BACKEND_INTEGRATION.md)** for Nginx configurati
 ## Documentation
 
 - **[BACKEND_INTEGRATION.md](./BACKEND_INTEGRATION.md)** - Complete API integration guide
+- **[docs/WASMER_DEPLOYMENT_GUIDE.md](./docs/WASMER_DEPLOYMENT_GUIDE.md)** - Novice step-by-step Wasmer hosting guide
 - **[docs/LAUNCH.md](./docs/LAUNCH.md)** - Deployment checklist
 - **[api/routes/api.php](./api/routes/api.php)** - API endpoints reference
 
