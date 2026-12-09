@@ -293,7 +293,7 @@ Content-Type: application/json
 
 {
   "email": "ST001@ui.edu.ng",
-  "password": "ChangeMe#2026"
+  "password": "your-account-password"
 }
 ```
 

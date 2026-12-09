@@ -2,10 +2,31 @@
 
 use Illuminate\Support\Str;
 
+// if (env('DB_REQUIRE_SSL', false) && env('DB_CONNECTION') === 'mysql') {
+//     $sslCa = env('MYSQL_ATTR_SSL_CA');
+//     if (!extension_loaded('pdo_mysql') || !defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT') || !$sslCa || !is_readable($sslCa)) {
+//         throw new RuntimeException('DB_REQUIRE_SSL requires PDO MySQL with certificate verification and a readable MYSQL_ATTR_SSL_CA certificate.');
+//     }
+// }
+
 if (env('DB_REQUIRE_SSL', false) && env('DB_CONNECTION') === 'mysql') {
     $sslCa = env('MYSQL_ATTR_SSL_CA');
-    if (!extension_loaded('pdo_mysql') || !defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT') || !$sslCa || !is_readable($sslCa)) {
-        throw new RuntimeException('DB_REQUIRE_SSL requires PDO MySQL with certificate verification and a readable MYSQL_ATTR_SSL_CA certificate.');
+    $problems = [];
+
+    if (!extension_loaded('pdo_mysql')) {
+        $problems[] = 'pdo_mysql extension is not loaded';
+    }
+    if (!defined('PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT')) {
+        $problems[] = 'PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT is not defined';
+    }
+    if (!$sslCa) {
+        $problems[] = 'MYSQL_ATTR_SSL_CA is not set';
+    } elseif (!is_readable($sslCa)) {
+        $problems[] = 'CA file is not readable at ' . $sslCa;
+    }
+
+    if ($problems) {
+        throw new RuntimeException('DB_REQUIRE_SSL check failed: ' . implode('; ', $problems));
     }
 }
 
