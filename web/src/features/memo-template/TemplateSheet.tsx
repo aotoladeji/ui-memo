@@ -230,19 +230,6 @@ export function TemplateSheet({
                     />
                   </div>
                 )}
-                {!isBlank && !config.hide_department_name && (t.department_name || config.department_name) && (
-                  <div
-                    style={{
-                      fontSize: config.fonts.department_name.size,
-                      fontWeight: config.fonts.department_name.weight === 'bold' ? 700 : 400,
-                      fontFamily: config.fonts.department_name.family,
-                      color: config.fonts.department_name.color,
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    {config.department_name ?? t.department_name}
-                  </div>
-                )}
                 {!isBlank && config.university_name ? (
                   <div
                     style={{ 
@@ -256,6 +243,19 @@ export function TemplateSheet({
                     {config.university_name}
                   </div>
                 ) : null}
+                {!isBlank && !config.hide_department_name && (t.department_name || config.department_name) && (
+                  <div
+                    style={{
+                      fontSize: config.fonts.department_name.size,
+                      fontWeight: config.fonts.department_name.weight === 'bold' ? 700 : 400,
+                      fontFamily: config.fonts.department_name.family,
+                      color: config.fonts.department_name.color,
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    {config.department_name ?? t.department_name}
+                  </div>
+                )}
                 {t.office_line && (
                   <div
                     style={{
@@ -332,6 +332,7 @@ export function TemplateSheet({
               style={{
                 display: "grid",
                 gridTemplateColumns: "1fr 1fr",
+                borderTop: "3px double #000",
                 borderBottom: "3px double #000",
                 fontSize: config.fonts.header_labels.size,
                 fontFamily: config.fonts.header_labels.family,
