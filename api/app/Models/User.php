@@ -20,4 +20,9 @@ class User extends Authenticatable
     public function adminScopes() { return $this->hasMany(AdminScope::class); }
     public function isSuperAdmin(): bool { return $this->role === 'super_admin'; }
     public function mayBroadcast(): bool { return $this->isSuperAdmin() || $this->can_send_global_broadcast; }
+    public function canPrepareOnBehalf(): bool
+    {
+        return $this->isSuperAdmin()
+            || in_array($this->role, ['unit_head', 'principal_officer'], true);
+    }
 }

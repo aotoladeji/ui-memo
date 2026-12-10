@@ -221,11 +221,55 @@ The frontend will run at `http://localhost:5173`
 | POST | `/api/v1/memos/:id/send` | Send draft memo |
 | POST | `/api/v1/memos/:id/complete` | Mark memo as done |
 | GET | `/api/v1/memos/:id/file` | Download memo file |
+| POST | `/api/v1/memos/:id/attachments` | Add a supporting document to a draft (`document`; PDF/Word/Excel/PowerPoint/image/text/CSV; max 20 MB) |
+| GET | `/api/v1/memos/:id/attachments/:attachment_id/file` | Download an attachment available on the memo |
 | PATCH | `/api/v1/memos/:id/template` | Update a template draft |
 | POST | `/api/v1/memos/:id/minutes` | Create a minute on the selected route |
 | POST | `/api/v1/minutes/:id/replies` | Reply to a visible minute |
 | PATCH | `/api/v1/minutes/:id` | Edit an authored, visible minute |
 | DELETE | `/api/v1/minutes/:id` | Delete an authored, visible minute |
+
+### Documents
+
+Standalone documents are separate from memo documents/attachments. The **Documents** tab has **Documents**, **Document sending**, and **Document tracking** sub-tabs. Everyone can create, upload, edit, send, receive, download, and track documents according to their assignment.
+
+- **Word-style documents:** sanitized rich HTML; fonts, sizes, colours/highlights, bold/italic/underline/strikethrough, headings, paragraphs, quotes/code, sub/superscript, alignment, lists, links, tables, horizontal rules, clear formatting, undo/redo, print; **inserted images** (file or URL); **inserted shapes** (lines, boxes, rectangles, ellipses, circles, arrows, text boxes); **Word `.docx` and HTML downloads**. `.docx`, `.txt`, `.html`, `.htm` uploads are converted to editable content. DOCX conversion is best-effort; originals are retained.
+- **Inserted object editing:** click any inserted image, line, shape, or box; **drag the SE handle to resize**, **drag the green knob to rotate**, and **drag the blue knob to move**. Numeric Width, Height, Rotation°, rotation slider, Wrapping (in-line / float-left / float-right), Vertical alignment, and **Insert text beside** are also available. Size, position, angle, and wrapping are saved; text can sit beside or wrap around lines/boxes/images/shapes.
+- **Spreadsheets:** editable cells, add/remove rows and columns, `.xlsx`, `.xls`, `.csv` uploads, **Excel `.xlsx` and CSV downloads**. Per-cell bold, italic, underline, strikethrough, font family, font size, text color, fill color, and left/center/right alignment are supported; XLSX preserves formatting and CSV contains values. Advanced formulas, charting, macros, number formats, conditional formatting, merged cells, and cell-level rich text are not. `.xlsx`/`.xls` spreadsheets are converted from their active sheet; original cell formatting may need reapplying after conversion.
+- **Sending:** owner (or SuperAdmin) sends to active recipients with `mode=read_only` or `mode=editable`. Read-only recipients can view/download but cannot change; editable recipients can change content. Sender address/identity is not involved.
+- **Tracking:** recipients, delivery/read timestamps, current version, `send_mode`, complete `activity` log, `changes`, and `versions` snapshots. Created, uploaded, title, content, sending, viewing, downloading, and editing activity is logged. Content changes require an actual change; each content version records actor, time, previous/new excerpts, previous/new lengths, version numbers, and a full snapshot.
+- **Uploads:** maximum 20 MB; original uploads are stored; converted in-app content can be edited. Current content can download as Word `.docx`, safe HTML, Excel `.xlsx`, or CSV, according to document type.
+
+```text
+GET    /api/v1/documents
+POST   /api/v1/documents
+POST   /api/v1/documents/upload
+GET    /api/v1/documents/{document}
+PATCH  /api/v1/documents/{document}
+POST   /api/v1/documents/{document}/send
+GET    /api/v1/documents/{document}/tracking
+GET    /api/v1/documents/{document}/download?format=docx
+GET    /api/v1/documents/{document}/download?format=html
+GET    /api/v1/documents/{document}/download?format=xlsx
+GET    /api/v1/documents/{document}/download?format=csv
+```
+
+`format` defaults to HTML for Word-style documents and CSV for spreadsheets. Word-style documents accept `docx`/`html`; spreadsheets accept `xlsx`/`csv`.
+
+### On-behalf drafting
+
+Available to `super_admin`, `unit_head`, and `principal_officer` accounts; SuperAdmin inherits all on-behalf drafting features. The assigned person or secretary prepares the draft but cannot alter protected identity fields. Memo FROM, staff number, signature name, signature unit, department, and rendered unit head/principal identity always come from the principal (`memo.created_by`), never `memo.drafted_by_id`. Automatically generated references use the principal’s unit. Unit heads can assign active members of their own unit; principal officers can assign any active person. Actual drafting and sending activity remains in audit logs.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/v1/drafting-requests` | List assignments for the principal or assigned drafter |
+| POST | `/api/v1/drafting-requests` | Assign `drafter_id`, with optional `title`, `instructions` |
+| GET | `/api/v1/drafting-requests/:id` | View an assignment |
+| POST | `/api/v1/drafting-requests/:id/submit` | Assigned drafter submits a prepared memo/document |
+| POST | `/api/v1/drafting-requests/:id/approve` | Principal approves; `send_authorized` separately permits the drafter to send |
+| POST | `/api/v1/drafting-requests/:id/reject` | Principal rejects a submitted/approved draft |
+
+To create an on-behalf memo, an assigned drafter calls `POST /api/v1/memos` with `drafting_request_id`. Both template memos and document uploads are supported, and attachments can be added by the principal or assigned drafter while in draft. `memo.created_by` identifies the principal; `memo.drafted_by_id` records the actual drafter. The memo cannot be sent by the assigned drafter until the assignment is `approved` **and** `send_authorized` is true. Only the principal, or the explicitly authorized assigned drafter, can send; rendered attribution remains the principal.
 
 ### Forwarding
 
@@ -237,6 +281,8 @@ The frontend will run at `http://localhost:5173`
 #### Response contracts
 
 Memo lists return `{data, meta, links}`. Each `data` row retains the existing memo fields and `unread`; `meta` contains `current_page`, `last_page`, `per_page`, `total`, `from`, and `to`. The default page size is 20 and the maximum is 100; values below 1 return 422. “Sent” contains authored non-draft memos.
+
+Opening a memo with `GET /api/v1/memos/:id?view=sent` is the Sent view: it returns what was sent, not downstream hierarchy comments, sticky notes, minutes, replies or annotations. `annotations`, `notes`, `replies`, `minutes`, `minuteReplies` are empty in Sent; attachments remain available. Items added by a recipient and forwarded back with permission are shown in the sender's Inbox view (`view=inbox` or no `view`), not in Sent. Existing memo documents and attachments are unchanged.
 
 Forward preview returns recipient-specific visibility under `recipients`, with one entry per selected recipient: `{recipient_id, recipient, notes, annotations, replies, minutes, minute_replies}`. The top-level visibility arrays remain for backward compatibility and mirror the first selected recipient. A recipient sees only items allowed by the proposed route; branch-specific visibility may differ between recipients.
 
@@ -432,7 +478,7 @@ public function store(Request $request)
 - `name`
 - `email` (unique)
 - `password`
-- `role` (super_admin, admin, unit_head, staff)
+- `role` (super_admin, admin, unit_head, principal_officer, staff)
 - `title`
 - `unit_id` (FK → units)
 - `is_executive` (boolean)

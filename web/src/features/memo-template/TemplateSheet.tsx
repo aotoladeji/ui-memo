@@ -350,17 +350,16 @@ export function TemplateSheet({
                   <b>{label("from","FROM")}</b>: {t.from_name}
                   {t.from_staff_no ? ` (${t.from_staff_no})` : ""}
                 </p>
-                {t.reference_number && (
-                  <div
-                    style={{
-                      color: config.fonts.header_labels.color,
-                      marginBottom: 8,
-                      textAlign: "left",
-                    }}
-                  >
-                    <b>{label("ref","REF")}</b>: {t.reference_number}
-                  </div>
-                )}
+                <p
+                  style={{
+                    color: config.fonts.header_labels.color,
+                    margin: "12px 0 0",
+                    textAlign: "left",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <b>{label("ref","REF")}</b>: {t.reference_number || ""}
+                </p>
               </div>
               <div style={{ padding: "6px 4px 10px 12px" }}>
                 <p style={{ margin: 0 }}>
@@ -373,8 +372,8 @@ export function TemplateSheet({
                       <b>{label("thru","THRU")}</b>: {thruItem}
                     </p>
                   ))}
-                <p style={{ margin: "12px 0 0" }}>
-                  <b>{label("date","DATE")}</b>: {formatDate(t.date)}
+                <p style={{ margin: "12px 0 0", whiteSpace: "nowrap" }}>
+                  <b>{label("date","DATE")}</b>: {formatDate(t.date || "")}
                 </p>
               </div>
             </div>

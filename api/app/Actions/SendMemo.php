@@ -2,7 +2,7 @@
 
 namespace App\Actions;
 
-use App\Models\{AuditLog, Memo, MemoContribution, MemoRecipient, MemoRoute, MemoSendOutbox, User};
+use App\Models\{AuditLog, Memo, MemoContribution, MemoDraftingRequest, MemoRecipient, MemoRoute, MemoSendOutbox, User};
 use App\Services\{RoutingGuard, SendOutboxProcessor};
 use Illuminate\Support\Facades\DB;
 
@@ -27,15 +27,27 @@ class SendMemo
         $outboxRow = DB::transaction(function () use ($memo, $u, $recipientIds, $thruUserIds, $editorIds) {
             $locked = Memo::whereKey($memo->id)->lockForUpdate()->firstOrFail();
 
-            abort_unless($locked->created_by === $u->id, 403, 'Only the author can send a draft.');
+            $isPrincipal = $locked->created_by === $u->id;
+            if (! $isPrincipal) {
+                $request = MemoDraftingRequest::where('memo_id', $locked->id)->first();
+                abort_unless(
+                    $locked->drafted_by_id === $u->id
+                    && $request?->drafter_id === $u->id
+                    && $request?->status === 'approved'
+                    && $request->send_authorized,
+                    403,
+                    'The unit head or principal officer has not authorised this person to send the memo.'
+                );
+            }
             abort_if($locked->status !== 'draft', 409, 'This memo has already been sent.');
             if ($editorIds) {
                 abort_if($locked->document?->kind !== 'template', 422, 'Only template memos can be sent for editing.');
                 abort_if($locked->routing_type === 'global' || array_diff($editorIds, $recipientIds), 422, 'Editors must be selected final recipients.');
-                abort_if(in_array($u->id, $editorIds, true), 422, 'You cannot grant editing permission to yourself.');
+                abort_if(in_array($locked->created_by, $editorIds, true), 422, 'You cannot grant editing permission to yourself.');
                 $editors = User::whereIn('id', $editorIds)->where('is_active', true);
                 if ($locked->routing_type === 'internal_unit') {
-                    $editors->where('unit_id', $u->unit_id);
+                    $credentialUserForEditors = User::findOrFail($locked->created_by);
+                    $editors->where('unit_id', $credentialUserForEditors->unit_id);
                 }
                 abort_if($editors->count() !== count($editorIds), 422, 'Editors must be active eligible recipients.');
             }
@@ -44,14 +56,18 @@ class SendMemo
                 abort(422, 'Choose at least one recipient.');
             }
 
-            $this->guard->assertCanSend($u, $locked->routing_type, $recipientIds);
+            $routingUser = $u;
+            if (! $isPrincipal) {
+                $routingUser = User::findOrFail($locked->created_by);
+            }
+            $this->guard->assertCanSend($routingUser, $locked->routing_type, $recipientIds);
 
             $route = MemoRoute::where(['memo_id' => $locked->id, 'kind' => 'origin'])->firstOrFail();
             foreach ($editorIds as $editorId) {
                 MemoContribution::create([
                     'memo_id' => $locked->id,
                     'route_id' => $route->id,
-                    'grantor_id' => $u->id,
+                    'grantor_id' => $locked->created_by,
                     'editor_id' => $editorId,
                     'subject' => $locked->subject,
                     'body' => $locked->document->template_data['body'] ?? '',
@@ -67,7 +83,7 @@ class SendMemo
             }
 
             $updated = Memo::where('id', $locked->id)
-                ->where('created_by', $u->id)
+                ->where('created_by', $locked->created_by)
                 ->where('status', 'draft')
                 ->update(['status' => 'sent', 'sent_at' => now()]);
             abort_if($updated !== 1, 409, 'This memo has already been sent.');
@@ -95,12 +111,15 @@ class SendMemo
                 'count' => count($recipientIds),
                 'thru_count' => count($thruUserIds),
                 'editor_ids' => $editorIds,
+                'drafted_by_id' => $locked->drafted_by_id,
+                'on_behalf_of_id' => $locked->created_by !== $u->id ? $locked->created_by : null,
+                'sent_by_id' => $u->id,
             ]);
 
             return MemoSendOutbox::create([
                 'memo_id' => $locked->id,
                 'route_id' => $route->id,
-                'sender_id' => $u->id,
+                'sender_id' => $routingUser->id,
                 'routing_type' => $locked->routing_type,
                 'recipient_ids' => $recipientIds,
                 'status' => 'pending',

@@ -17,6 +17,8 @@ A comprehensive digital memo management system for the University of Ibadan, fea
 - ✅ **Staff Directory** - Searchable organization structure
 - ✅ **Inbox and sent filters** - Count distinct memos by calendar week, month or year and by person or unit
 - ✅ **Template contributions** - Explicitly grant selected recipients permission to prepare private edits for your review
+- ✅ **Documents** - Word-style and spreadsheet documents, formatting, uploads, read-only/editable sending, version history, change logs, delivery/read tracking
+- ✅ **On-behalf drafting** - Unit heads, principal officers, and SuperAdmin can assign, review, and authorise another person to send with principal attribution
 - ✅ **Table Support** - Insert formatted tables in template memos
 - ✅ **Multi-page** - Automatic pagination for long memos
 
@@ -24,6 +26,7 @@ A comprehensive digital memo management system for the University of Ibadan, fea
 - **Super Admin** - Full system access and user management
 - **Admin** - Department/unit management
 - **Unit Head** - Unit-level administration
+- **Principal Officer** - On-behalf drafting, approval and send authorization
 - **Staff** - Create and manage memos
 
 ## Quick Start
@@ -235,73 +238,6 @@ seeder does not reset an existing account's password.
 
 ## Deployment
 
-### Wasmer Edge
-
-The Wasmer files provide a **deployment starting point, not a verified production
-deployment**. The PHP 8.3 Wasmer package, its PDO MySQL/TLS and spreadsheet
-extensions, persistent-volume behavior, migration job and mail transport have
-not been tested on Wasmer. Verify these on a non-production app first. Do not
-deploy confidential memos until database TLS and access controls have been
-independently verified.
-
-**Novice step-by-step guide:** see **[docs/WASMER_DEPLOYMENT_GUIDE.md](./docs/WASMER_DEPLOYMENT_GUIDE.md)**.
-
-Quick summary:
-
-1. Install Node.js, npm, PHP with Composer's required extensions (including GD
-   and ZIP), Composer and the Wasmer CLI. Edit `owner` and, if necessary, the
-   unique app `name` in `app.yaml`. The configuration requests a managed MySQL
-   database and a volume in Wasmer's `fr-roub1` region. Confirm this region is
-   appropriate for your data and plan.
-2. From the repository root, run `node scripts/build-wasmer.cjs`. This builds
-   the frontend with a same-origin API URL and installs locked production PHP
-   dependencies into `build/wasmer/app`. Only selected application files,
-   frontend assets and Composer-installed dependencies are staged: local `.env`
-   files, databases, logs and uploads are not copied. The package is marked
-   private, but verify Wasmer's package visibility and review the staged files
-   before publishing. The Composer lock targets PHP 8.3.4; re-resolve it for
-   that platform when dependencies change.
-3. Configure a stable `APP_KEY` as a Wasmer secret. Generate one locally, for
-   example with `php -r "echo 'base64:'.base64_encode(random_bytes(32));"`.
-   Set `APP_URL` and `FRONTEND_URL` to the final HTTPS origin, `APP_TIMEZONE`
-   as needed, and the `MAIL_*` settings for a working SMTP service. Do not put
-   secrets in the YAML or staged files. Password recovery requires working mail;
-   SMTP connectivity has not been verified on Wasmer.
-4. **Database TLS is a deployment prerequisite.** `DB_REQUIRE_SSL` requires
-   PDO MySQL certificate verification and a readable CA certificate at
-   `/app/storage/app/database-ca.pem`. Wasmer documents a private database CA
-   but does not document how to obtain it. Obtain the correct CA from Wasmer
-   support and put it on the `memo-files` volume, or use a properly verified
-   external MySQL service and its CA. Do not disable certificate verification.
-   The app intentionally fails without the CA. Wasmer injects `DB_NAME`, which
-   the Laravel MySQL configuration accepts when `DB_DATABASE` is unset.
-5. After resolving the prerequisites, run `wasmer deploy` and inspect the
-   `migrate` post-deployment job. On the first deployment, the volume and
-   database may not yet be populated; configure secrets and the CA, redeploy,
-   and confirm the migration job succeeds before allowing users in. If the
-   initial deployment cannot complete to provision the volume, ask Wasmer
-   support how to provision it first. The job and first-deployment ordering
-   have not been verified.
-6. Create the first super administrator only after migrations succeed. Set a
-   strong `SUPERADMIN_INITIAL_PASSWORD` as a secret and run
-   `php artisan db:seed --class=SuperAdminSeeder --force` in the app's Wasmer
-   environment, using a suitable Wasmer job or supported remote command. Remove
-   that secret afterwards. The account must change its password at first login.
-   This is a new database; existing local users and memos are not migrated.
-
-The volume stores memo files and department logos. **Never rename or remove
-`memo-files` from `app.yaml` without a verified backup**: Wasmer says doing so
-deletes its data. Back up the database and volume and test restores. The
-database-backed cache shares rate limits between instances; queues run
-synchronously. Do not use a volume-backed SQLite database.
-
-Each build refuses to overwrite an existing `build/wasmer` or
-`build/wasmer-pending`. If a build fails, inspect and remove the incomplete
-`build/wasmer-pending` before retrying. Before rebuilding a successful release,
-remove `build/wasmer` after reviewing it. Do not deploy a failed build.
-
-`.wasmerignore` is included to keep the deploy upload focused on the Wasmer package files (`wasmer.toml`, `app.yaml`, and the staged `build/wasmer/app` payload).
-
 ### Build for Production
 
 ```bash
@@ -329,7 +265,6 @@ See **[BACKEND_INTEGRATION.md](./BACKEND_INTEGRATION.md)** for Nginx configurati
 ## Documentation
 
 - **[BACKEND_INTEGRATION.md](./BACKEND_INTEGRATION.md)** - Complete API integration guide
-- **[docs/WASMER_DEPLOYMENT_GUIDE.md](./docs/WASMER_DEPLOYMENT_GUIDE.md)** - Novice step-by-step Wasmer hosting guide
 - **[docs/LAUNCH.md](./docs/LAUNCH.md)** - Deployment checklist
 - **[api/routes/api.php](./api/routes/api.php)** - API endpoints reference
 

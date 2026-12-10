@@ -10,6 +10,14 @@ interface Unit {
   id: number;
   name: string;
   code: string;
+  head_user_id?: number | null;
+}
+interface Member {
+  id: number;
+  name: string;
+  unit_id: number | null;
+  role?: string;
+  is_active?: boolean;
 }
 interface Dept {
   id: number;
@@ -36,9 +44,30 @@ export default function OrgPage() {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
 
+  const queryClient = useQueryClient();
+
   const { data: rawData } = useQuery({
     queryKey: ["org"],
     queryFn: async () => (await api.get<Fac[]>("/admin/org")).data,
+  });
+
+  const { data: members = [], error: membersError } = useQuery({
+    queryKey: ["admin-org-members"],
+    queryFn: async () => {
+      const { data } = await api.get<{ data: Member[] }>("/admin/users");
+      return data.data ?? [];
+    },
+  });
+
+  const assignHead = useMutation({
+    mutationFn: async ({ unitId, headUserId }: { unitId: number; headUserId: number | null }) =>
+      api.patch(`/admin/units/${unitId}`, { head_user_id: headUserId }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["org"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-org-members"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-people"] });
+    },
+    onError: (e) => alert(errorText(e)),
   });
 
   // Client-side filtering
@@ -173,16 +202,54 @@ export default function OrgPage() {
                           </span>
                         )}
                       </p>
-                      <ul className="mt-1 flex flex-wrap gap-2">
-                        {d.units.map((u) => (
-                          <li
-                            key={u.id}
-                            className="rounded-full bg-brand-100 px-3 py-1 text-sm"
-                          >
-                            {u.name}
-                          </li>
-                        ))}
+                      <ul className="mt-2 space-y-2">
+                        {d.units.map((u) => {
+                          const unitMembers = members.filter(
+                            (m) => m.unit_id === u.id && m.is_active !== false && (m.role === "staff" || m.role === "unit_head")
+                          );
+                          const currentHeadIncluded = u.head_user_id
+                            ? unitMembers.some((m) => m.id === u.head_user_id)
+                            : true;
+                          return (
+                            <li
+                              key={u.id}
+                              className="rounded-lg border border-surface-line bg-surface px-3 py-2 text-sm"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-semibold">{u.name}</span>
+                                <label className="flex items-center gap-2 text-xs font-bold text-ink-soft">
+                                  Unit head
+                                  <select
+                                    className="field px-2 py-1 text-sm"
+                                    aria-label={`Unit head for ${u.name}`}
+                                    value={u.head_user_id ?? ""}
+                                    disabled={assignHead.isPending}
+                                    onChange={(e) => assignHead.mutate({
+                                      unitId: u.id,
+                                      headUserId: e.target.value ? Number(e.target.value) : null,
+                                    })}
+                                  >
+                                    <option value="">No unit head</option>
+                                    {!currentHeadIncluded && u.head_user_id && (
+                                      <option value={u.head_user_id}>Current unit head</option>
+                                    )}
+                                    {unitMembers.map((m) => (
+                                      <option key={m.id} value={m.id}>
+                                        {m.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </div>
+                            </li>
+                          );
+                        })}
                       </ul>
+                      {membersError && (
+                        <p className="mt-2 text-xs text-red-700">
+                          Could not load unit members: {errorText(membersError)}
+                        </p>
+                      )}
                     </div>
                     {isSuperAdmin && (
                       <div className="flex flex-col gap-2">

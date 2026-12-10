@@ -1,6 +1,6 @@
 import { samplePdf } from './pdf';
 
-export type Role = 'super_admin' | 'admin' | 'unit_head' | 'staff';
+export type Role = 'super_admin' | 'admin' | 'unit_head' | 'principal_officer' | 'staff';
 export type Cls = 'standard' | 'executive' | 'confidential';
 
 export interface DUser { id: number; staff_no: string; name: string; email: string; password: string; role: Role; unit_id: number | null; is_executive: boolean; can_send_global_broadcast: boolean; is_active: boolean }
@@ -13,11 +13,12 @@ export interface DNote { id: number; memo_id: number; origin_route_id: number; a
 export interface DReply { id: number; note_id: number; origin_route_id: number; author_id: number; body: string; created_at: string }
 export interface DMinute { id: number; memo_id: number; origin_route_id: number; author_id: number; page_number: number; x: number; y: number; body: string; color: string; classification: Cls; created_at: string }
 export interface DMinuteReply { id: number; minute_id: number; origin_route_id: number; author_id: number; body: string; created_at: string }
+export interface DAttachment { id: number; memo_id: number; name: string; mime: string | null; size: number; url: string }
 export interface DRule { route_id: number; target_type: 'sticky_note' | 'annotation' | 'minute'; target_id: number; effect: 'include' | 'exclude' }
 export interface DB {
   seq: Record<string, number>;
   faculties: { id: number; name: string; code: string }[]; departments: { id: number; faculty_id: number; name: string; code: string }[]; units: { id: number; department_id: number; name: string; code: string }[];
-  users: DUser[]; memos: DMemo[]; docs: DDoc[]; routes: DRoute[]; recipients: DRecipient[]; annotations: DAnn[]; notes: DNote[]; replies: DReply[]; minutes: DMinute[]; minuteReplies: DMinuteReply[]; rules: DRule[];
+  users: DUser[]; memos: DMemo[]; docs: DDoc[]; routes: DRoute[]; recipients: DRecipient[]; annotations: DAnn[]; notes: DNote[]; replies: DReply[]; minutes: DMinute[]; minuteReplies: DMinuteReply[]; attachments: DAttachment[]; rules: DRule[];
 }
 
 const KEY = 'ui_memo_mock_db_v3';
@@ -48,7 +49,7 @@ function seed(): DB {
       u(5, 'ST001', 'Ada Okafor', 'staff', 2),
       u(6, 'ST002', 'Tunde Bello', 'staff', 2),
     ],
-    memos: [], docs: [], routes: [], recipients: [], annotations: [], notes: [], replies: [], minutes: [], minuteReplies: [], rules: [],
+    memos: [], docs: [], routes: [], recipients: [], annotations: [], notes: [], replies: [], minutes: [], minuteReplies: [], attachments: [], rules: [],
   };
   const now = new Date().toISOString();
   const mk = (subject: string, by: number, to: number[], body: string[]) => {
@@ -81,6 +82,7 @@ function ensureFiles(d: DB) {
   // Ensure new fields exist for databases saved before minutes feature
   if (!d.minutes) d.minutes = [];
   if (!d.minuteReplies) d.minuteReplies = [];
+  if (!d.attachments) d.attachments = [];
   
   for (const doc of d.docs) {
     if (!doc.file_key || files.has(doc.file_key)) continue;

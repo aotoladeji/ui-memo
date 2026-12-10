@@ -46,13 +46,27 @@ class AdminScopeGuard
         return $ids === null || in_array($deptId, $ids, true);
     }
 
-    public function canUnit(User $a, Unit $u): bool { return $this->canDepartment($a, $u->department_id); }
+    public function canUnit(User $a, Unit $u): bool
+    {
+        if ($a->isSuperAdmin()) return true;
+        if ($a->role === 'unit_head') {
+            return $a->unit_id && (int) $a->unit_id === (int) $u->id;
+        }
+        return $this->canDepartment($a, $u->department_id);
+    }
 
     /** Admins manage Staff/Unit Heads inside their scope only. Never Admins or SuperAdmins. */
     public function canUser(User $a, User $target): bool
     {
         if ($a->isSuperAdmin()) return true;
         if (in_array($target->role, ['super_admin', 'admin'], true)) return false;
+
+        if ($a->role === 'unit_head') {
+            return $target->role === 'staff'
+                && $a->unit_id
+                && (int) $a->unit_id === (int) $target->unit_id;
+        }
+
         return $target->unit && $this->canUnit($a, $target->unit);
     }
 }

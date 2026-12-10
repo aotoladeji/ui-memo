@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Api\V1\{AnnotationController, AuthController, ForwardController, MemoController, MemoContributionController, MemoTrackingController, MinuteController, NoteController, UnitDirectoryController, UserDirectoryController};
+use App\Http\Controllers\Api\V1\{AnnotationController, AuthController, DocumentController, ForwardController, MemoController, MemoContributionController, MemoDraftingController, MemoTrackingController, MinuteController, NoteController, UnitDirectoryController, UserDirectoryController};
 use App\Http\Controllers\Api\V1\Admin\{OrgController, UserAdminController};
 use Illuminate\Support\Facades\Route;
 
@@ -23,11 +23,31 @@ Route::prefix('v1')->group(function () {
         Route::get('memos/{memo}', [MemoController::class, 'show']);
         Route::patch('memos/{memo}/template', [MemoController::class, 'updateTemplate']);
         Route::get('memos/{memo}/file', [MemoController::class, 'file']);
+        Route::post('memos/{memo}/attachments', [MemoController::class, 'storeAttachment']);
+        Route::get('memos/{memo}/attachments/{attachment}/file', [MemoController::class, 'downloadAttachment']);
         Route::post('memos/{memo}/send', [MemoController::class, 'send']);
         Route::get('memos/{memo}/contributions', [MemoContributionController::class, 'index']);
         Route::put('memos/{memo}/contributions/{contribution}', [MemoContributionController::class, 'save']);
         Route::post('memos/{memo}/contributions/{contribution}/accept', [MemoContributionController::class, 'accept']);
         Route::post('memos/{memo}/complete', [ForwardController::class, 'complete']);
+
+        // Standalone document management: editable Word/spreadsheet documents, sending, versions and change tracking.
+        Route::get('documents', [DocumentController::class, 'index']);
+        Route::post('documents', [DocumentController::class, 'store']);
+        Route::post('documents/upload', [DocumentController::class, 'upload']);
+        Route::get('documents/{document}', [DocumentController::class, 'show']);
+        Route::patch('documents/{document}', [DocumentController::class, 'update']);
+        Route::post('documents/{document}/send', [DocumentController::class, 'send']);
+        Route::get('documents/{document}/tracking', [DocumentController::class, 'tracking']);
+        Route::get('documents/{document}/download', [DocumentController::class, 'download']);
+
+        // On-behalf drafting: assignment and review for unit heads / principal officers; assigned drafters can prepare drafts.
+        Route::get('drafting-requests', [MemoDraftingController::class, 'index']);
+        Route::post('drafting-requests', [MemoDraftingController::class, 'store']);
+        Route::get('drafting-requests/{memoDraftingRequest}', [MemoDraftingController::class, 'show']);
+        Route::post('drafting-requests/{memoDraftingRequest}/submit', [MemoDraftingController::class, 'submit']);
+        Route::post('drafting-requests/{memoDraftingRequest}/approve', [MemoDraftingController::class, 'approve']);
+        Route::post('drafting-requests/{memoDraftingRequest}/reject', [MemoDraftingController::class, 'reject']);
 
         // Annotations, notes, replies
         Route::put('memos/{memo}/annotations', [AnnotationController::class, 'sync'])->middleware('throttle:120,1');
@@ -69,6 +89,8 @@ Route::prefix('v1')->group(function () {
                 Route::post('units', [OrgController::class, 'storeUnit']);
                 Route::patch('units/{unit}', [OrgController::class, 'updateUnit']);
                 Route::delete('units/{unit}', [OrgController::class, 'destroyUnit']);
+            });
+            Route::middleware('role:super_admin,admin,unit_head')->group(function () {
                 Route::get('users', [UserAdminController::class, 'index']);
                 Route::post('users', [UserAdminController::class, 'store']);
                 Route::patch('users/{user}', [UserAdminController::class, 'update']);

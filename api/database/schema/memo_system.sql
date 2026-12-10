@@ -22,7 +22,7 @@ CREATE TABLE users (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   staff_no VARCHAR(30) NOT NULL UNIQUE, name VARCHAR(160) NOT NULL,
   email VARCHAR(190) NOT NULL UNIQUE, password VARCHAR(255) NOT NULL,
-  role ENUM('super_admin','admin','unit_head','staff') NOT NULL DEFAULT 'staff',
+  role ENUM('super_admin','admin','unit_head','principal_officer','staff') NOT NULL DEFAULT 'staff',
   unit_id BIGINT UNSIGNED NULL, title VARCHAR(120) NULL,
   is_executive TINYINT(1) NOT NULL DEFAULT 0,
   can_send_global_broadcast TINYINT(1) NOT NULL DEFAULT 0,

@@ -19,7 +19,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 interface PaginatedResponse { data: Row[]; current_page: number; last_page: number; per_page: number; total: number; from: number; to: number }
 interface OrgFaculty { departments: { units: { id: number; name: string }[] }[] }
 
-const ROLE: Record<string, string> = { super_admin: 'SuperAdmin', admin: 'Admin', unit_head: 'Unit Head', staff: 'Staff' };
+const ROLE: Record<string, string> = { super_admin: 'SuperAdmin', admin: 'Admin', unit_head: 'Unit Head', principal_officer: 'Principal Officer', staff: 'Staff' };
 const POSITION: Record<string, string> = { HOD: 'Head of Department', Dean: 'Dean', VC: 'Vice-Chancellor', DVC: 'Deputy VC', Registrar: 'Registrar', Bursar: 'Bursar', Director: 'Director' };
 
 const fetchUnits = async () => {
@@ -71,6 +71,7 @@ export default function PeoplePage() {
   });
   
   const { data: currentUser } = useQuery({ queryKey: ['auth-me'], queryFn: async () => (await api.get('/auth/me')).data });
+  const isUnitHead = currentUser?.role === 'unit_head';
   
   // Reset to page 1 when search changes
   useEffect(() => {
@@ -232,13 +233,15 @@ export default function PeoplePage() {
             <UserPlus size={20} strokeWidth={2.5} /> 
             <span>Create Staff</span>
           </button>
-          <button 
-            onClick={() => setShowImportModal(true)} 
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-white text-brand-700 font-semibold border-2 border-brand-600 rounded-lg shadow-sm hover:bg-brand-50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-all duration-200"
-          >
-            <Upload size={20} strokeWidth={2.5} /> 
-            <span>Import from Excel</span>
-          </button>
+          {!isUnitHead && (
+            <button
+              onClick={() => setShowImportModal(true)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-white text-brand-700 font-semibold border-2 border-brand-600 rounded-lg shadow-sm hover:bg-brand-50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-all duration-200"
+            >
+              <Upload size={20} strokeWidth={2.5} />
+              <span>Import from Excel</span>
+            </button>
+          )}
         </div>
       </div>
       
@@ -446,7 +449,12 @@ export default function PeoplePage() {
         </div>
       </Dialog>
 
-      <CreateStaffModal open={showCreateModal} onClose={() => setShowCreateModal(false)} />
+      <CreateStaffModal
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        isUnitHead={isUnitHead}
+        unitId={currentUser?.unit_id ?? null}
+      />
       
       <EditStaffModal 
         open={showEditModal} 
@@ -455,6 +463,7 @@ export default function PeoplePage() {
           setSelectedUser(null);
         }} 
         user={selectedUser}
+        isUnitHead={isUnitHead}
       />
 
       <Dialog 
@@ -500,7 +509,7 @@ export default function PeoplePage() {
   );
 }
 
-function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+function CreateStaffModal({ open, onClose, isUnitHead, unitId }: { open: boolean; onClose: () => void; isUnitHead: boolean; unitId: number | null }) {
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState({
     staff_no: '', name: '', email: '', password: '', unit_id: '', role: 'staff', position: '', is_executive: false,
@@ -509,13 +518,14 @@ function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => voi
   const { data: units } = useQuery({
     queryKey: ['units'],
     queryFn: fetchUnits,
-    enabled: open,
+    enabled: open && !isUnitHead,
   });
 
   const createMutation = useMutation({
     mutationFn: async (data: any) => api.post('/admin/users', data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-people'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-org-members'] });
       onClose();
       setFormData({ staff_no: '', name: '', email: '', password: '', unit_id: '', role: 'staff', position: '', is_executive: false });
     },
@@ -526,7 +536,11 @@ function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => voi
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    createMutation.mutate(formData);
+    createMutation.mutate(isUnitHead ? {
+      ...formData,
+      unit_id: unitId,
+      role: 'staff',
+    } : formData);
   };
 
   return (
@@ -586,37 +600,44 @@ function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => voi
 
         <div>
           <label className="block text-sm font-semibold text-ink mb-1.5">Unit <span className="text-red-600">*</span></label>
-          <select 
-            required 
-            value={formData.unit_id} 
-            onChange={(e) => setFormData({ ...formData, unit_id: e.target.value })} 
-            className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
-          >
-            <option value="">Select a unit</option>
-            {units?.map((u: any) => <option key={u.id} value={u.id}>{u.name}</option>)}
-          </select>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-semibold text-ink mb-1.5">Role <span className="text-red-600">*</span></label>
+          {isUnitHead ? (
+            <p className="field w-full px-3 py-2">Your unit</p>
+          ) : (
             <select 
               required 
-              value={formData.role} 
-              onChange={(e) => setFormData({ ...formData, role: e.target.value })} 
+              value={formData.unit_id}
+              onChange={(e) => setFormData({ ...formData, unit_id: e.target.value })}
               className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
             >
-              <option value="staff">Staff</option>
-              <option value="unit_head">Unit Head</option>
-              <option value="admin">Admin</option>
+              <option value="">Select a unit</option>
+              {units?.map((u: any) => <option key={u.id} value={u.id}>{u.name}</option>)}
             </select>
-          </div>
+          )}
+        </div>
+
+        <div className={isUnitHead ? '' : 'grid grid-cols-1 md:grid-cols-2 gap-4'}>
+          {!isUnitHead && (
+            <div>
+              <label className="block text-sm font-semibold text-ink mb-1.5">Role <span className="text-red-600">*</span></label>
+              <select
+                required
+                value={formData.role}
+                onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
+              >
+                <option value="staff">Staff</option>
+                <option value="unit_head">Unit Head</option>
+                <option value="principal_officer">Principal Officer</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-semibold text-ink mb-1.5">Position</label>
             <select 
               value={formData.position} 
-              onChange={(e) => setFormData({ ...formData, position: e.target.value })} 
+              onChange={(e) => setFormData({ ...formData, position: e.target.value })}
               className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
             >
               <option value="">None</option>
@@ -678,7 +699,7 @@ function CreateStaffModal({ open, onClose }: { open: boolean; onClose: () => voi
   );
 }
 
-function EditStaffModal({ open, onClose, user }: { open: boolean; onClose: () => void; user: Row | null }) {
+function EditStaffModal({ open, onClose, user, isUnitHead }: { open: boolean; onClose: () => void; user: Row | null; isUnitHead: boolean }) {
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState({
     staff_no: '', name: '', email: '', unit_id: '', role: 'staff', position: '', is_executive: false, can_send_global_broadcast: false,
@@ -703,7 +724,7 @@ function EditStaffModal({ open, onClose, user }: { open: boolean; onClose: () =>
   const { data: units } = useQuery({
     queryKey: ['units'],
     queryFn: fetchUnits,
-    enabled: open,
+    enabled: open && !isUnitHead,
   });
 
   const { data: currentUser } = useQuery({
@@ -715,6 +736,7 @@ function EditStaffModal({ open, onClose, user }: { open: boolean; onClose: () =>
     mutationFn: async (data: any) => api.patch(`/admin/users/${user?.id}`, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-people'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-org-members'] });
       onClose();
       alert('Staff member updated successfully');
     },
@@ -725,6 +747,11 @@ function EditStaffModal({ open, onClose, user }: { open: boolean; onClose: () =>
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUnitHead) {
+      const { unit_id: _unitId, role: _role, can_send_global_broadcast: _canSendGlobal, ...ownStaffData } = formData;
+      updateMutation.mutate(ownStaffData);
+      return;
+    }
     updateMutation.mutate(formData);
   };
 
@@ -775,37 +802,44 @@ function EditStaffModal({ open, onClose, user }: { open: boolean; onClose: () =>
 
         <div>
           <label className="block text-sm font-semibold text-ink mb-1.5">Unit <span className="text-red-600">*</span></label>
-          <select 
-            required 
-            value={formData.unit_id} 
-            onChange={(e) => setFormData({ ...formData, unit_id: e.target.value })} 
-            className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
-          >
-            <option value="">Select a unit</option>
-            {units?.map((u: any) => <option key={u.id} value={u.id}>{u.name}</option>)}
-          </select>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-semibold text-ink mb-1.5">Role <span className="text-red-600">*</span></label>
+          {isUnitHead ? (
+            <p className="field w-full px-3 py-2">Your unit</p>
+          ) : (
             <select 
               required 
-              value={formData.role} 
-              onChange={(e) => setFormData({ ...formData, role: e.target.value })} 
+              value={formData.unit_id}
+              onChange={(e) => setFormData({ ...formData, unit_id: e.target.value })}
               className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
             >
-              <option value="staff">Staff</option>
-              <option value="unit_head">Unit Head</option>
-              {isSuperAdmin && <option value="admin">Admin</option>}
+              <option value="">Select a unit</option>
+              {units?.map((u: any) => <option key={u.id} value={u.id}>{u.name}</option>)}
             </select>
-          </div>
+          )}
+        </div>
+
+        <div className={isUnitHead ? '' : 'grid grid-cols-1 md:grid-cols-2 gap-4'}>
+          {!isUnitHead && (
+            <div>
+              <label className="block text-sm font-semibold text-ink mb-1.5">Role <span className="text-red-600">*</span></label>
+              <select
+                required
+                value={formData.role}
+                onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
+              >
+                <option value="staff">Staff</option>
+                <option value="unit_head">Unit Head</option>
+                <option value="principal_officer">Principal Officer</option>
+                {isSuperAdmin && <option value="admin">Admin</option>}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-semibold text-ink mb-1.5">Position</label>
             <select 
               value={formData.position} 
-              onChange={(e) => setFormData({ ...formData, position: e.target.value })} 
+              onChange={(e) => setFormData({ ...formData, position: e.target.value })}
               className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors bg-white"
             >
               <option value="">None</option>

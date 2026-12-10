@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Department, Faculty, Unit};
+use App\Models\{Department, Faculty, Unit, User};
 use App\Services\AdminScopeGuard;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -271,15 +271,76 @@ class OrgController extends Controller
     // Units
     public function storeUnit(Request $r)
     {
-        $d = $r->validate(['department_id' => 'required|exists:departments,id', 'name' => 'required|max:160', 'code' => 'required|max:20', 'head_user_id' => 'nullable|exists:users,id']);
+        $d = $r->validate(['department_id' => 'required|exists:departments,id', 'name' => 'required|max:160', 'code' => 'required|max:20', 'head_user_id' => 'nullable|integer|exists:users,id']);
         abort_unless($this->scope->canDepartment($r->user(), $d['department_id']), 403);
-        return response(Unit::create($d), 201);
+
+        $headUserId = $d['head_user_id'] ?? null;
+        $unit = Unit::create(collect($d)->except('head_user_id')->all());
+
+        if ($headUserId) {
+            $head = User::findOrFail($headUserId);
+            abort_unless($head->is_active, 422, 'The unit head must have an active account.');
+            abort_unless(! $head->unit_id || (int) $head->unit_id === (int) $unit->id, 422, 'Assign a member of this unit or an unassigned user as its unit head.');
+            abort_unless(in_array($head->role, ['staff', 'unit_head'], true), 422, 'Assign a staff member or unit head, not an administrator.');
+            $head->unit_id = $unit->id;
+            $head->role = 'unit_head';
+            $head->save();
+            $unit->head_user_id = $head->id;
+            $unit->save();
+        }
+
+        return response($unit->fresh(), 201);
     }
     public function updateUnit(Request $r, Unit $unit)
     {
         abort_unless($this->scope->canUnit($r->user(), $unit), 403);
-        $unit->update($r->validate(['name' => 'sometimes|max:160', 'code' => 'sometimes|max:20', 'head_user_id' => 'nullable|exists:users,id']));
-        return $unit;
+        $d = $r->validate([
+            'name' => 'sometimes|max:160',
+            'code' => 'sometimes|max:20',
+            'head_user_id' => 'nullable|integer|exists:users,id',
+        ]);
+
+        $oldHeadId = $unit->head_user_id ? (int) $unit->head_user_id : null;
+        $headProvided = array_key_exists('head_user_id', $d);
+        $newHeadId = $headProvided
+            ? ($d['head_user_id'] ? (int) $d['head_user_id'] : null)
+            : $oldHeadId;
+
+        if ($headProvided && $newHeadId) {
+            $head = User::findOrFail($newHeadId);
+            abort_unless($head->is_active, 422, 'The unit head must have an active account.');
+            abort_unless((int) $head->unit_id === (int) $unit->id, 422, 'Assign a member of this unit as its unit head.');
+            abort_unless(in_array($head->role, ['staff', 'unit_head'], true), 422, 'Assign a staff member or unit head, not an administrator.');
+            abort_unless(
+                ! Unit::where('id', '!=', $unit->id)->where('head_user_id', $newHeadId)->exists(),
+                422,
+                'This person already heads another unit.'
+            );
+        }
+
+        $unit->update(collect($d)->except('head_user_id')->all());
+
+        if ($headProvided) {
+            $unit->head_user_id = $newHeadId;
+            $unit->save();
+
+            if ($newHeadId) {
+                $head = User::findOrFail($newHeadId);
+                $head->role = 'unit_head';
+                $head->save();
+            }
+
+            if ($oldHeadId && $oldHeadId !== $newHeadId) {
+                $oldHead = User::find($oldHeadId);
+                if ($oldHead && $oldHead->role === 'unit_head'
+                    && ! Unit::where('id', '!=', $unit->id)->where('head_user_id', $oldHeadId)->exists()) {
+                    $oldHead->role = 'staff';
+                    $oldHead->save();
+                }
+            }
+        }
+
+        return $unit->fresh();
     }
     public function destroyUnit(Request $r, Unit $unit)
     {

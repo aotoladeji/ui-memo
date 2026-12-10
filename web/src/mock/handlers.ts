@@ -55,7 +55,10 @@ function assertCanSend(c: Ctx, type: string, ids: number[]) {
 function memoShow(c: Ctx) {
   const me = need(c); const id = Number(c.params.id); const db = c.db;
   const memo = db.memos.find((m) => m.id === id); const route = viewerRoute(c, id, routeIdOf(c));
-  const v = viewAt(db, id, route.path, me.id);
+  const sentOnly = c.query.view === 'sent';
+  const v = sentOnly
+    ? { notes: [], annotations: [], replies: [], minutes: [], minuteReplies: [] }
+    : viewAt(db, id, route.path, me.id);
   const row = db.recipients.filter((r) => r.memo_id === id && r.user_id === me.id && r.route_id === route.id)[0];
   if (row && !row.read_at) { row.read_at = new Date().toISOString(); persist(db); }
   const doc = db.docs.find((d) => d.memo_id === id)!;
@@ -73,6 +76,7 @@ function memoShow(c: Ctx) {
       template: doc.kind === 'template' ? doc.template : undefined
     },
     annotations: v.annotations, notes: v.notes, replies: v.replies, minutes: v.minutes, minuteReplies: v.minuteReplies, authors,
+    attachments: (db.attachments ?? []).filter((a) => a.memo_id === id),
   });
 }
 
@@ -331,6 +335,32 @@ on('get', '/memos/:id/file', (c) => {
   const doc = c.db.docs.find((d) => d.memo_id === Number(c.params.id))!;
   if (!doc.file_key) throw new HttpError(404, 'File not found');
   return ok(files.get(doc.file_key)!);
+});
+on('post', '/memos/:id/attachments', (c) => {
+  const me = need(c); const memoId = Number(c.params.id); const db = c.db;
+  const memo = db.memos.find((m) => m.id === memoId);
+  if (!memo || memo.created_by !== me.id) throw new HttpError(403, 'Only the author can attach documents.');
+  if (memo.status !== 'draft') throw new HttpError(409, 'Attachments can only be added while the memo is a draft.');
+
+  const raw = c.body instanceof FormData ? c.body.get('document') : c.body?.document;
+  const uploaded = raw && typeof raw === 'object' ? raw as File : null;
+  const id = nextId(db, 'attachments');
+  const attachment = {
+    id,
+    memo_id: memoId,
+    name: uploaded?.name || 'document',
+    mime: uploaded?.type || 'application/octet-stream',
+    size: uploaded?.size ?? 0,
+    url: `/api/v1/memos/${memoId}/attachments/${id}/file`,
+  };
+  db.attachments.push(attachment); persist(db);
+  return created(attachment);
+});
+on('get', '/memos/:id/attachments/:attachmentId/file', (c) => {
+  const memoId = Number(c.params.id); viewerRoute(c, memoId);
+  const attachment = (c.db.attachments ?? []).find((a) => a.id === Number(c.params.attachmentId) && a.memo_id === memoId);
+  if (!attachment) throw new HttpError(404, 'Not found.');
+  return ok(new Blob(['Demo attachment'], { type: attachment.mime ?? undefined }));
 });
 on('post', '/memos/:id/send', (c) => {
   const me = need(c); const db = c.db; const id = Number(c.params.id);

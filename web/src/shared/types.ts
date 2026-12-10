@@ -1,5 +1,73 @@
-export type Role = 'super_admin' | 'admin' | 'unit_head' | 'staff';
+export type Role = 'super_admin' | 'admin' | 'unit_head' | 'principal_officer' | 'staff';
 export type Classification = 'standard' | 'executive' | 'confidential';
+
+export type ManagedDocumentKind = 'word' | 'sheet';
+export type DocumentSendMode = 'read_only' | 'editable';
+
+export interface ManagedDocumentSummary {
+  id: number;
+  title: string;
+  kind: ManagedDocumentKind;
+  content?: string;
+  status: 'draft' | 'sent';
+  send_mode: DocumentSendMode | null;
+  sent_at: string | null;
+  version: number;
+  owner_id: number;
+  owner_name: string | null;
+  original_name?: string | null;
+  mime?: string | null;
+  has_original?: boolean;
+  recipient_count?: number;
+  can_edit: boolean;
+  can_send: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ManagedDocument extends ManagedDocumentSummary { content: string }
+
+export interface DocumentRecipientTracking {
+  id: number;
+  user_id: number;
+  name: string | null;
+  staff_no?: string | null;
+  recipient_type: string;
+  delivered_at: string | null;
+  read_at: string | null;
+  status: 'delivered' | 'read';
+  send_mode: DocumentSendMode | null;
+  document_version: number;
+}
+
+export interface DocumentActivity {
+  id: number;
+  action: string;
+  summary: string | null;
+  actor_id: number | null;
+  actor_name: string | null;
+  meta: Record<string, unknown>;
+  created_at: string | null;
+}
+
+export interface DocumentVersionSnapshot {
+  id: number;
+  version: number;
+  title: string;
+  content: string;
+  changed_by: string | null;
+  changed_by_id: number | null;
+  summary: string | null;
+  created_at: string | null;
+}
+
+export interface DocumentTracking {
+  document: ManagedDocument;
+  recipients: DocumentRecipientTracking[];
+  versions: DocumentVersionSnapshot[];
+  activity: DocumentActivity[];
+  changes: DocumentActivity[];
+}
 
 export interface Me {
   id: number; name: string; email: string; role: Role; 
@@ -29,6 +97,7 @@ export interface Ann {
   geometry: unknown; style?: unknown; classification?: Classification;
 }
 export interface AuthorInfo { id: number; name: string; is_executive: boolean }
+export interface MemoAttachment { id: number; name: string; mime: string | null; size: number; url: string }
 export interface PageDim { w: number; h: number }
 export interface MemoView {
   memo: { 
@@ -36,6 +105,10 @@ export interface MemoView {
     status: 'draft' | 'sent' | 'closed'; 
     routing_type: 'internal_unit' | 'peer' | 'global'; 
     created_by: number;
+    drafted_by_id?: number | null;
+    can_edit?: boolean;
+    can_send?: boolean;
+    on_behalf?: boolean;
     thru_chain?: number[] | null;
     current_thru_index?: number;
     thru_completed_at?: string | null;
@@ -44,6 +117,7 @@ export interface MemoView {
   document: { url: string | null; mime: string; page_count: number; page_dims: PageDim[] | null; kind?: 'template' | 'file'; template?: any };
   annotations: { id: number; page_number: number; tool: string; geometry: unknown; style: unknown; classification: Classification; author_id: number }[];
   notes: Note[]; replies: Reply[]; minutes: Minute[]; minuteReplies: MinuteReply[]; authors: Record<string, AuthorInfo>;
+  attachments: MemoAttachment[];
 }
 export interface UserLite { id: number; name: string }
 export interface ForwardPayload {

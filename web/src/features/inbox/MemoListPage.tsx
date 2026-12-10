@@ -540,7 +540,7 @@ export default function MemoListPage({ box }: { box: Box }) {
           {filteredData?.map((m) => {
             const timestamp = formatMemoTimestamp(box === 'inbox' ? m.received_at : m.sent_at);
             return (
-              <li key={m.id}><Link to={`/memos/${m.id}`} className="card flex items-center justify-between gap-4 p-4 hover:border-brand-400">
+              <li key={m.id}><Link to={box === 'sent' ? `/memos/${m.id}?view=sent` : `/memos/${m.id}`} className="card flex items-center justify-between gap-4 p-4 hover:border-brand-400">
                 <span className="flex min-w-0 items-center gap-3">
                   {box === 'drafts' && m.preview && (
                     <span className="hidden shrink-0 overflow-hidden rounded border border-surface-line sm:block">

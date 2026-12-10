@@ -17,10 +17,42 @@ class ChainVisibility
     }
 
     /** Everything the viewer may see: filtered notes, annotations, replies, minutes and minute replies. */
-    public function view(Memo $memo, User $u, ?int $routeId = null): array
+    public function view(Memo $memo, User $u, ?int $routeId = null, bool $sentOnly = false): array
     {
-        $r = $this->viewerRoute($memo, $u, $routeId);
+        if ($sentOnly && $routeId === null) {
+            $r = $this->sentRoute($memo, $u);
+        } else {
+            $r = $this->viewerRoute($memo, $u, $routeId);
+        }
+
+        if ($sentOnly) {
+            return [
+                'route' => $r,
+                'notes' => collect(),
+                'annotations' => collect(),
+                'replies' => collect(),
+                'minutes' => collect(),
+                'minute_replies' => collect(),
+            ];
+        }
+
         return ['route' => $r] + $this->viewAt($memo, $r->path, $u->id);
+    }
+
+    /** The sender's Sent view opens what they sent, never downstream comments or annotations. */
+    private function sentRoute(Memo $memo, User $u): MemoRoute
+    {
+        $routeIds = MemoRecipient::where('memo_id', $memo->id)
+            ->where('user_id', $u->id)
+            ->where(fn ($d) => $d->whereNotNull('delivered_at')->orWhere('recipient_type', 'author'))
+            ->pluck('route_id');
+
+        return MemoRoute::whereIn('id', $routeIds)
+            ->where('memo_id', $memo->id)
+            ->where('from_user_id', $u->id)
+            ->whereIn('kind', ['origin', 'forward'])
+            ->orderByDesc('id')
+            ->firstOrFail();
     }
 
     /** Core filter by hop path; also used by forward-preview (inside a rolled-back transaction). */

@@ -135,6 +135,66 @@ class ChainVisibilityTest extends TestCase
         $this->assertNotContains($staffNote->id, $this->noteIdsFor($this->staff2));   // sibling branch
     }
 
+    public function test_sent_view_returns_only_what_was_sent_and_hides_downstream_marks(): void
+    {
+        $note = $this->note($this->dvc, $this->origin);
+        \App\Models\Annotation::create([
+            'memo_id' => $this->memo->id,
+            'origin_route_id' => $this->origin->id,
+            'author_id' => $this->dvc->id,
+            'page_number' => 1,
+            'tool' => 'text',
+            'geometry' => ['x' => .1, 'y' => .1],
+            'style' => [],
+            'classification' => 'standard',
+        ]);
+        \App\Models\Minute::create([
+            'memo_id' => $this->memo->id,
+            'origin_route_id' => $this->origin->id,
+            'author_id' => $this->dvc->id,
+            'page_number' => 1,
+            'x' => .2,
+            'y' => .2,
+            'body' => 'Hierarchy comment',
+            'classification' => 'standard',
+        ]);
+        StickyNoteReply::create([
+            'note_id' => $note->id,
+            'origin_route_id' => $this->origin->id,
+            'author_id' => $this->dvc->id,
+            'body' => 'Reply',
+        ]);
+
+        Sanctum::actingAs($this->vc);
+        $sent = $this->getJson("/api/v1/memos/{$this->memo->id}?view=sent")->assertOk();
+
+        $sent->assertJsonPath('document.kind', 'file');
+        $sent->assertJsonPath('document.url', "/api/v1/memos/{$this->memo->id}/file");
+        foreach (['annotations', 'notes', 'replies', 'minutes', 'minuteReplies'] as $key) {
+            $sent->assertJsonPath($key, []);
+        }
+
+        // The same sender's normal inbox view is separate; Sent filtering does not erase permanent records.
+        $this->assertDatabaseHas('sticky_notes', ['id' => $note->id, 'deleted_at' => null]);
+    }
+
+    public function test_marks_forwarded_back_with_permission_are_inbox_not_sent(): void
+    {
+        $forwardBack = $this->route($this->origin, $this->dvc, 'forward', [
+            'note_mode' => 'all', 'annotation_mode' => 'all', 'hidden_classifications' => [],
+        ]);
+        $this->recipient($forwardBack, $this->vc);
+        $note = $this->note($this->dvc, $forwardBack);
+        $forwardBack->rules()->create(['target_type' => 'sticky_note', 'target_id' => $note->id, 'effect' => 'include']);
+
+        Sanctum::actingAs($this->vc);
+        $inboxIds = collect($this->getJson("/api/v1/memos/{$this->memo->id}?view=inbox")->assertOk()->json('notes'))->pluck('id');
+        $sentIds = collect($this->getJson("/api/v1/memos/{$this->memo->id}?view=sent")->assertOk()->json('notes'))->pluck('id');
+
+        $this->assertTrue($inboxIds->contains($note->id));
+        $this->assertFalse($sentIds->contains($note->id));
+    }
+
     public function test_non_recipient_gets_404(): void
     {
         Sanctum::actingAs($this->other);

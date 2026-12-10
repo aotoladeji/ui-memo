@@ -12,6 +12,8 @@ import ResetPasswordPage from '@/features/auth/ResetPasswordPage';
 // Code-split: the heavy viewer (pdf.js + Fabric) loads only when a memo is opened.
 const MemoListPage = lazy(() => import('@/features/inbox/MemoListPage'));
 const ComposePage = lazy(() => import('@/features/memo-compose/ComposePage'));
+const DraftingPage = lazy(() => import('@/features/drafting/DraftingPage'));
+const DocumentsPage = lazy(() => import('@/features/documents/DocumentsPage'));
 const MemoPage = lazy(() => import('@/features/memo-viewer/MemoPage'));
 const OrgPage = lazy(() => import('@/features/admin/OrgPage'));
 const PeoplePage = lazy(() => import('@/features/admin/PeoplePage'));
@@ -46,15 +48,25 @@ export const routes: RouteObject[] = [
             { path: 'drafts', element: <MemoListPage box="drafts" /> },
             { path: 'memos/new', element: <ComposePage /> },
             { path: 'memos/:id', element: <MemoPage /> },
+            { path: 'documents', element: <DocumentsPage /> },
+            {
+              path: 'drafting',
+              element: <RequireRole roles={['super_admin', 'unit_head', 'principal_officer']} />,
+              children: [{ index: true, element: <DraftingPage /> }],
+            },
             {
               path: 'admin', element: <RequireRole roles={['super_admin', 'admin']} />,
               children: [
                 { index: true, element: <Navigate to="org" replace /> },
                 { path: 'org', element: <OrgPage /> },
-                { path: 'people', element: <PeoplePage /> },
                 { path: 'template/:departmentId', element: <TemplateEditorPage /> },
                 { path: 'permissions', element: <RequireRole roles={['super_admin']} />, children: [{ index: true, element: <PermissionManager /> }] },
               ],
+            },
+            {
+              path: 'admin/people',
+              element: <RequireRole roles={['super_admin', 'admin', 'unit_head']} />,
+              children: [{ index: true, element: <PeoplePage /> }],
             },
             { path: '*', element: <NotFound /> },
           ],

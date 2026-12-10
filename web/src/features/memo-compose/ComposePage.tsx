@@ -1,7 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { FileText, Upload } from 'lucide-react';
 import { api, errorText } from '@/shared/api';
 import { useAuth } from '@/features/auth/authStore';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
@@ -17,8 +16,9 @@ interface UnitOption { id: number; name: string; department_id: number; departme
 
 export default function ComposePage() {
   useDocumentTitle('New memo');
-  const nav = useNavigate(); const me = useAuth((s) => s.me)!;
-  const canTemplate = !!(me.department_id || me.unit_id);
+  const nav = useNavigate(); const me = useAuth((s) => s.me)!; const location = useLocation();
+  const draftingRequestId = Number(new URLSearchParams(location.search).get('drafting_request_id')) || null;
+  const canTemplate = !!draftingRequestId || !!(me.department_id || me.unit_id);
   const [mode, setMode] = useState<Mode>('template');
   const [routing, setRouting] = useState<'internal_unit' | 'peer' | 'global'>('peer'); 
   const [priority, setPriority] = useState('normal');
@@ -39,11 +39,17 @@ export default function ComposePage() {
   });
   const [referenceNumber, setReferenceNumber] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [attachments, setAttachments] = useState<File[]>([]);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const canGlobal = me.role === 'super_admin' || me.can_send_global_broadcast;
   const { data: units = [], isLoading: unitsLoading, error: unitsError } = useQuery({
     queryKey: ['unit-directory'],
     queryFn: async () => (await api.get<UnitOption[]>('/units')).data,
+  });
+  const { data: draftingRequest } = useQuery({
+    queryKey: ['drafting-request', draftingRequestId],
+    queryFn: async () => (await api.get<{ instructions: string | null; title: string | null; principal: { name: string } | null }>(`/drafting-requests/${draftingRequestId}`)).data,
+    enabled: !!draftingRequestId,
   });
   const signatureUnit = units.find((unit) => unit.id === Number(f.signature_unit_id));
   const departmentId = signatureUnit?.department_id ?? me.department_id;
@@ -95,6 +101,7 @@ export default function ComposePage() {
       if (mode === 'template') {
         const n = templatePageCount(f.body);
         id = (await api.post('/memos', { kind: 'template', subject: f.subject, routing_type: routing, priority, page_count: n, page_dims: pageDims(n),
+          ...(draftingRequestId ? { drafting_request_id: draftingRequestId } : {}),
           template: { 
             department_id: departmentId ?? null,
             department_name: departmentName,
@@ -128,6 +135,7 @@ export default function ComposePage() {
         fd.append('routing_type', routing);
         fd.append('priority', priority);
         fd.append('file', file);
+        if (draftingRequestId) fd.append('drafting_request_id', String(draftingRequestId));
 
         if (m) {
           fd.append('page_count', String(m.pageCount));
@@ -139,23 +147,35 @@ export default function ComposePage() {
 
         id = (await api.post('/memos', fd)).data.id;
       }
+
+      await Promise.all(attachments.map(async (attachment) => {
+        const attachmentForm = new FormData();
+        attachmentForm.append('document', attachment);
+        await api.post(`/memos/${id}/attachments`, attachmentForm);
+      }));
+
       nav(`/memos/${id}`);
     } catch (x) { setErr(errorText(x)); } finally { setBusy(false); }
   };
 
-  const tab = (m: Mode, label: string, hint: string, Icon: typeof FileText, disabled?: boolean) => (
-    <button type="button" role="tab" aria-selected={mode === m} disabled={disabled} onClick={() => setMode(m)}
-      className={`flex-1 rounded-xl border p-4 text-left disabled:opacity-50 ${mode === m ? 'border-brand-600 bg-brand-50 ring-2 ring-brand-600' : 'border-surface-line bg-white hover:border-brand-400'}`}>
-      <span className="flex items-center gap-2 font-bold"><Icon size={18} /> {label}</span><span className="text-sm text-ink-soft">{hint}</span>
-    </button>
-  );
-
   return (
     <form onSubmit={submit} className="mx-auto max-w-6xl p-4 sm:p-6">
       <h1 className="mb-4 text-xl font-bold">New memo</h1>
-      <div role="tablist" aria-label="Memo format" className="mb-5 flex flex-col gap-3 sm:flex-row">
-        {tab('template', 'Use the university memo template', 'Official letterhead. Write the text; the header is filled in for you.', FileText)}
-        {tab('upload', 'Upload a document', 'PDF, PNG, or JPEG image (up to 20 MB).', Upload)}
+      {draftingRequest && (
+        <div className="card mb-4 p-4 text-sm">
+          <p className="font-bold">Drafting on behalf of {draftingRequest.principal?.name ?? 'the memo principal'}</p>
+          {draftingRequest.title && <p className="mt-1">Assigned title: {draftingRequest.title}</p>}
+          {draftingRequest.instructions && <p className="mt-1 whitespace-pre-wrap text-ink-soft">{draftingRequest.instructions}</p>}
+          <p className="mt-1 text-xs text-ink-soft">The memo will carry the principal’s name, staff number, signature, unit and department—not yours.</p>
+        </div>
+      )}
+      <div className="mb-5 max-w-xl">
+        <label className="block text-sm font-bold">Memo format
+          <select className="field mt-1" value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
+            <option value="template">Create memo</option>
+            <option value="upload">Upload document</option>
+          </select>
+        </label>
       </div>
 
       <div className={`grid gap-6 ${mode === 'template' ? 'lg:grid-cols-[minmax(0,1fr)_420px]' : 'max-w-xl'}`}>
@@ -203,6 +223,33 @@ export default function ComposePage() {
               </div>
             </>
           )}
+          <div>
+            <label className="block text-sm font-bold">Attachments <span className="font-normal text-ink-soft">(optional documents)</span>
+              <input
+                className="field mt-1"
+                type="file"
+                multiple
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                onChange={(e) => {
+                  const chosen = Array.from(e.target.files ?? []);
+                  const tooLarge = chosen.find((attachment) => attachment.size > 20 * 1024 * 1024);
+                  if (tooLarge) {
+                    setErr(`Attachment "${tooLarge.name}" is larger than 20 MB.`);
+                    setAttachments(chosen.filter((attachment) => attachment.size <= 20 * 1024 * 1024));
+                  } else {
+                    setErr('');
+                    setAttachments(chosen);
+                  }
+                }}
+              />
+            </label>
+            {attachments.length > 0 && (
+              <ul className="mt-2 space-y-1 text-xs text-ink-soft">
+                {attachments.map((attachment) => <li key={`${attachment.name}-${attachment.size}`}>{attachment.name}</li>)}
+              </ul>
+            )}
+            <p className="mt-1 text-xs text-ink-soft">PDF, Word, Excel, PowerPoint, image, text or CSV files; up to 20 MB each.</p>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-sm font-bold">Delivery type
               <select className="field mt-1" value={routing} onChange={(e) => setRouting(e.target.value as typeof routing)}>
@@ -214,7 +261,7 @@ export default function ComposePage() {
           </div>
           <p className="text-xs text-ink-soft">Choose approvers and final recipients once, when you send the draft.</p>
           {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
-          <button className="btn btn-primary w-full" disabled={busy || !f.subject.trim() || (mode === 'template' ? !f.to.trim() || !f.signature_unit : !file)}>{busy ? 'Creating…' : 'Create draft and annotate'}</button>
+          <button className="btn btn-primary w-full" disabled={busy || !f.subject.trim() || (mode === 'template' ? !f.to.trim() || (!draftingRequestId && !f.signature_unit) : !file)}>{busy ? 'Creating…' : 'Create draft and annotate'}</button>
         </div>
 
         {mode === 'template' && (

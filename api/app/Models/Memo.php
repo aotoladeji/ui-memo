@@ -17,8 +17,11 @@ class Memo extends Model
     ];
 
     public function author() { return $this->belongsTo(User::class, 'created_by'); }
+    public function drafter() { return $this->belongsTo(User::class, 'drafted_by_id'); }
+    public function draftingRequest() { return $this->hasOne(MemoDraftingRequest::class, 'memo_id'); }
     public function document() { return $this->hasOne(MemoDocument::class)->latestOfMany(); }
     public function documents() { return $this->hasMany(MemoDocument::class); }
+    public function attachments() { return $this->hasMany(MemoAttachment::class); }
     public function routes() { return $this->hasMany(MemoRoute::class); }
     public function recipients() { return $this->hasMany(MemoRecipient::class); }
     public function minutes() { return $this->hasMany(Minute::class); }

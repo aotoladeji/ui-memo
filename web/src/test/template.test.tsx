@@ -49,6 +49,14 @@ describe('TemplateSheet', () => {
     expect(screen.queryByText('THRU', { exact: false })).toBeNull();
   });
 
+  it('keeps reference and date lines visible even when reference has not been filled', async () => {
+    await wrap(<TemplateSheet t={{ ...base, reference_number: undefined }} page={1} width={595} />);
+    expect(screen.getByText('REF')).toBeTruthy();
+    expect(screen.getByText('DATE')).toBeTruthy();
+    expect(screen.getByText('REF').closest('p')?.textContent).toContain('REF:');
+    expect(screen.getByText('DATE').closest('p')?.textContent).toContain('DATE:');
+  });
+
   it('shows THRU only when filled, and a placeholder when the department has no logo', async () => {
     await as('st001@ui.edu.ng');
     wrap(<TemplateSheet t={{ ...base, thru: ['The Director, MIS'], office_line: '' }} page={1} width={595} />);

@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Actions\{InitiateMemo, SendMemo};
 use App\Http\Controllers\Controller;
-use App\Models\{AuditLog, Memo, MemoContribution, MemoDocument, MemoRecipient, MemoRoute, Minute, MinuteReply, Unit, User};
+use App\Models\{AuditLog, Memo, MemoAttachment, MemoContribution, MemoDocument, MemoDraftingRequest, MemoRecipient, MemoRoute, Minute, MinuteReply, Unit, User};
 use App\Services\{ChainVisibility, RoutingGuard};
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -301,6 +301,17 @@ class MemoController extends Controller
     public function store(Request $r, InitiateMemo $initiate, RoutingGuard $guard)
     {
         $user = $r->user();
+        $credentialUser = $user;
+        $draftingRequest = null;
+
+        if ($r->input('drafting_request_id')) {
+            $draftingRequestId = (int) $r->input('drafting_request_id');
+            $draftingRequest = MemoDraftingRequest::with('principal')->findOrFail($draftingRequestId);
+            abort_unless($draftingRequest->drafter_id === $user->id, 403, 'Only the assigned person can draft this memo.');
+            abort_unless($draftingRequest->status === 'assigned' && ! $draftingRequest->memo_id, 409, 'This drafting assignment is no longer available.');
+            abort_unless($draftingRequest->principal?->canPrepareOnBehalf(), 403, 'The memo principal is not permitted to use on-behalf drafting.');
+            $credentialUser = $draftingRequest->principal;
+        }
 
         if ($r->input('kind') === 'template') {
             $d = $r->validate([
@@ -313,13 +324,19 @@ class MemoController extends Controller
                 'template.to' => 'required|string|filled',
                 'template.date' => ['required', 'date_format:Y-m-d'],
                 'template.signature_unit_id' => 'nullable|integer|exists:units,id',
+                'drafting_request_id' => 'nullable|integer',
             ]);
-            $signatureUnitId = $d['template']['signature_unit_id'] ?? $user->unit_id;
+            $signatureUnitId = $d['template']['signature_unit_id'] ?? $credentialUser->unit_id;
+            if ($draftingRequest && $credentialUser->unit_id) {
+                $signatureUnitId = $credentialUser->unit_id;
+            } elseif ($draftingRequest && ! $signatureUnitId) {
+                $signatureUnitId = $user->unit_id;
+            }
             abort_unless($signatureUnitId, 422, 'Select a unit for the memo signature.');
 
             $routing = $d['routing_type'] ?? 'peer';
             if ($routing === 'global') {
-                $guard->assertCanSend($user, 'global');
+                $guard->assertCanSend($credentialUser, 'global');
             }
 
             $unit = Unit::with('department')->findOrFail($signatureUnitId);
@@ -334,23 +351,28 @@ class MemoController extends Controller
             $template['office_line'] = $template['office_line'] ?? '';
             $template['body'] = $template['body'] ?? '';
 
-            // Overwrite fixed account presets - ignore client spoofed values
-            $template['from_name'] = $user->name;
-            $template['from_staff_no'] = $user->staff_no ?? '';
+            // The principal, not the secretary or assigned drafter, supplies every fixed identity field.
+            $template['from_name'] = $credentialUser->name;
+            $template['from_staff_no'] = $credentialUser->staff_no ?? '';
             $template['department_name'] = $dept?->name ?? $unit?->name ?? '';
             if ($dept?->id) {
                 $template['department_id'] = $dept->id;
             }
             $template['signature'] = [
-                'name' => $user->name,
-                'title' => $user->title ?? '',
+                'name' => $credentialUser->name,
+                'title' => $credentialUser->title ?? '',
                 'unit' => $unit?->name ?? '',
             ];
+            $template['signature_name'] = $credentialUser->name;
+            $template['signature_title'] = $credentialUser->title ?? '';
+            $template['signature_unit'] = $unit?->name ?? '';
+            $template['signature_unit_id'] = $unit?->id ?? $credentialUser->unit_id;
             $template['template_preset'] = $template['template_preset'] ?? null;
             $template['template_config'] = $template['template_config'] ?? null;
 
             $d['routing_type'] = $routing;
-            $memo = $initiate->handleTemplate($user, $d, $template);
+            $memo = $initiate->handleTemplate($credentialUser, $d, $template);
+            $this->recordDrafterAndRequest($memo, $user, $draftingRequest);
             return response()->json(['id' => $memo->id, 'ref_no' => $memo->ref_no], 201);
         }
 
@@ -363,22 +385,48 @@ class MemoController extends Controller
             'page_dims' => 'nullable|array',
             'page_dims.*.w' => 'required_with:page_dims|numeric|min:1',
             'page_dims.*.h' => 'required_with:page_dims|numeric|min:1',
+            'drafting_request_id' => 'nullable|integer',
         ], [
             'file.mimes' => 'Only PDF, PNG, and JPEG files are supported. Word documents (.doc, .docx) are not supported and must be exported to PDF first.',
             'file.mimetypes' => 'Only PDF, PNG, and JPEG files are supported. Word documents (.doc, .docx) are not supported and must be exported to PDF first.',
         ]);
 
         if ($d['routing_type'] === 'global') {
-            $guard->assertCanSend($user, 'global');
+            $guard->assertCanSend($credentialUser, 'global');
         }
 
-        $memo = $initiate->handle($user, $d, $r->file('file'));
+        $memo = $initiate->handle($credentialUser, $d, $r->file('file'));
+        $this->recordDrafterAndRequest($memo, $user, $draftingRequest);
         return response()->json(['id' => $memo->id, 'ref_no' => $memo->ref_no], 201);
+    }
+
+    private function recordDrafterAndRequest(Memo $memo, User $actualDrafter, ?MemoDraftingRequest $request): void
+    {
+        $memo->drafted_by_id = $actualDrafter->id;
+        $memo->save();
+
+        if ($actualDrafter->id !== $memo->created_by) {
+            $origin = MemoRoute::where(['memo_id' => $memo->id, 'kind' => 'origin'])->firstOrFail();
+            MemoRecipient::create([
+                'memo_id' => $memo->id,
+                'route_id' => $origin->id,
+                'user_id' => $actualDrafter->id,
+                'recipient_type' => 'author',
+                'delivered_at' => now(),
+            ]);
+        }
+
+        if ($request) {
+            $request->update(['memo_id' => $memo->id]);
+        }
     }
 
     public function updateTemplate(Request $r, Memo $memo)
     {
-        abort_if($memo->status !== 'draft' || $memo->created_by !== $r->user()->id, 403, 'Forbidden');
+        $user = $r->user();
+        $isPrincipal = $memo->created_by === $user->id;
+        $isAssignedDrafter = $memo->drafted_by_id === $user->id;
+        abort_if($memo->status !== 'draft' || (! $isPrincipal && ! $isAssignedDrafter), 403, 'Forbidden');
 
         $d = $r->validate([
             'subject' => 'sometimes|required|string|max:255',
@@ -396,25 +444,34 @@ class MemoController extends Controller
             $existingTemplate = $doc->template_data ?? [];
             $newTemplate = $r->input('template', []);
 
-            $u = $r->user()->loadMissing('unit.department');
-            $unit = $u->unit;
+            // Re-apply immutable credentials from the memo principal; an assigned drafter cannot replace them.
+            $credentialUser = User::findOrFail($memo->created_by)->loadMissing('unit.department');
+            $unit = $credentialUser->unit;
             $dept = $unit?->department;
 
             $merged = array_merge($existingTemplate, $newTemplate);
+            if (! $unit && ! empty($merged['signature_unit_id'])) {
+                $unit = Unit::with('department')->find($merged['signature_unit_id']);
+                $dept = $unit?->department;
+            }
             if (isset($d['subject'])) {
                 $merged['subject'] = $d['subject'];
             }
-            $merged['from_name'] = $u->name;
-            $merged['from_staff_no'] = $u->staff_no ?? '';
+            $merged['from_name'] = $credentialUser->name;
+            $merged['from_staff_no'] = $credentialUser->staff_no ?? '';
             $merged['department_name'] = $dept?->name ?? $unit?->name ?? '';
             if ($dept?->id) {
                 $merged['department_id'] = $dept->id;
             }
             $merged['signature'] = [
-                'name' => $u->name,
-                'title' => $u->title ?? '',
+                'name' => $credentialUser->name,
+                'title' => $credentialUser->title ?? '',
                 'unit' => $unit?->name ?? '',
             ];
+            $merged['signature_name'] = $credentialUser->name;
+            $merged['signature_title'] = $credentialUser->title ?? '';
+            $merged['signature_unit'] = $unit?->name ?? '';
+            $merged['signature_unit_id'] = $unit?->id ?? $merged['signature_unit_id'] ?? $credentialUser->unit_id;
             if (isset($newTemplate['thru']) && is_array($newTemplate['thru'])) {
                 $merged['thru'] = array_values($newTemplate['thru']);
             }
@@ -452,11 +509,20 @@ class MemoController extends Controller
     /** Memo + FILTERED annotations/notes/replies/minutes/minuteReplies for this viewer. Masked items are never serialised. */
     public function show(Request $r, Memo $memo, ChainVisibility $vis)
     {
-        $d = $r->validate(['route_id' => 'nullable|integer|min:1']);
-        $v = $vis->view($memo, $r->user(), isset($d['route_id']) ? (int) $d['route_id'] : null);   // 404 if not a recipient
+        $d = $r->validate([
+            'route_id' => 'nullable|integer|min:1',
+            'view' => 'nullable|in:inbox,sent',
+        ]);
+        $sentView = ($d['view'] ?? 'inbox') === 'sent';
+        $v = $vis->view(
+            $memo,
+            $r->user(),
+            isset($d['route_id']) ? (int) $d['route_id'] : null,
+            $sentView,
+        );   // 404 if not a recipient
         MemoRecipient::where(['memo_id' => $memo->id, 'user_id' => $r->user()->id, 'route_id' => $v['route']->id])
             ->whereNull('read_at')->update(['read_at' => now()]);
-        AuditLog::record($memo, $r->user(), 'memo.viewed', ['route_id' => $v['route']->id]);
+        AuditLog::record($memo, $r->user(), 'memo.viewed', ['route_id' => $v['route']->id, 'view' => $sentView ? 'sent' : 'inbox']);
 
         $doc = $memo->document;
         $isTemplate = $doc && $doc->kind === 'template';
@@ -474,8 +540,27 @@ class MemoController extends Controller
             ->get(['id', 'name', 'is_executive'])
             ->keyBy('id');
 
+        $viewer = $r->user();
+        $isPrincipal = $memo->created_by === $viewer->id;
+        $isAssignedDrafter = $memo->drafted_by_id === $viewer->id;
+        $draftingRequest = $memo->draftingRequest()->first();
+        $canSend = $isPrincipal || (
+            $isAssignedDrafter
+            && $draftingRequest?->drafter_id === $viewer->id
+            && $draftingRequest?->status === 'approved'
+            && $draftingRequest->send_authorized
+        );
+
         return [
-            'memo' => $memo->only('id', 'ref_no', 'subject', 'priority', 'status', 'routing_type', 'created_by', 'thru_chain', 'current_thru_index', 'thru_completed_at'),
+            'memo' => array_merge(
+                $memo->only('id', 'ref_no', 'subject', 'priority', 'status', 'routing_type', 'created_by', 'thru_chain', 'current_thru_index', 'thru_completed_at'),
+                [
+                    'drafted_by_id' => $memo->drafted_by_id,
+                    'can_edit' => $isPrincipal || $isAssignedDrafter,
+                    'can_send' => $memo->status === 'draft' && $canSend,
+                    'on_behalf' => $memo->drafted_by_id && $memo->drafted_by_id !== $memo->created_by,
+                ],
+            ),
             'route' => ['id' => $v['route']->id, 'kind' => $v['route']->kind, 'depth' => $v['route']->depth],
             'document' => [
                 'url' => $isTemplate ? null : "/api/v1/memos/{$memo->id}/file",
@@ -491,6 +576,91 @@ class MemoController extends Controller
             'minutes' => $v['minutes'],
             'minuteReplies' => $v['minute_replies'],
             'authors' => (object) $names->toArray(),
+            'attachments' => $memo->attachments()->orderBy('id')->get()
+                ->map(fn (MemoAttachment $attachment) => $this->attachmentPayload($attachment))->values(),
+        ];
+    }
+
+    /** Attach a supporting document to a draft. The memo itself remains immutable once sent. */
+    public function storeAttachment(Request $r, Memo $memo)
+    {
+        $user = $r->user();
+        abort_unless(
+            $memo->created_by === $user->id || $memo->drafted_by_id === $user->id,
+            403,
+            'Only the memo principal or assigned drafter can attach documents.'
+        );
+        abort_unless($memo->status === 'draft', 409, 'Attachments can only be added while the memo is a draft.');
+
+        $r->validate([
+            'document' => [
+                'required',
+                'file',
+                'max:20480',
+                'mimes:pdf,png,jpg,jpeg,doc,docx,xls,xlsx,ppt,pptx,txt,csv',
+            ],
+        ], [
+            'document.mimes' => 'Attach PDF, Word, Excel, PowerPoint, image, text or CSV documents.',
+        ]);
+
+        $file = $r->file('document');
+        $disk = config('filesystems.memo_disk', 'local');
+        $path = $file->store('memo-attachments/' . now()->format('Y/m'), $disk);
+        if (! $path) {
+            abort(500, 'Failed to store attachment.');
+        }
+
+        $realPath = $file->getRealPath();
+        $sha256 = $realPath && is_file($realPath) ? hash_file('sha256', $realPath) : null;
+        $originalName = basename(str_replace('\\', '/', $file->getClientOriginalName())) ?: 'document';
+        $size = (int) ($file->getSize() ?: 0);
+        $mime = $file->getMimeType() ?: $file->getClientMimeType();
+
+        try {
+            $attachment = MemoAttachment::create([
+                'memo_id' => $memo->id,
+                'storage_path' => $path,
+                'original_name' => mb_substr($originalName, 0, 255),
+                'mime' => $mime,
+                'size' => $size,
+                'sha256' => $sha256,
+                'uploaded_by' => $user->id,
+            ]);
+        } catch (\Throwable $e) {
+            Storage::disk($disk)->delete($path);
+            throw $e;
+        }
+
+        AuditLog::record($memo, $user, 'memo.attachment_added', ['attachment_id' => $attachment->id]);
+
+        return response()->json($this->attachmentPayload($attachment), 201);
+    }
+
+    /** Download a memo attachment after checking that the viewer can see this memo. */
+    public function downloadAttachment(Request $r, Memo $memo, MemoAttachment $attachment, ChainVisibility $vis)
+    {
+        abort_unless($attachment->memo_id === $memo->id, 404);
+        $d = $r->validate(['route_id' => 'nullable|integer|min:1']);
+        $vis->viewerRoute($memo, $r->user(), isset($d['route_id']) ? (int) $d['route_id'] : null);
+
+        $disk = config('filesystems.memo_disk', 'local');
+        abort_unless(Storage::disk($disk)->exists($attachment->storage_path), 404);
+
+        return Storage::disk($disk)->download(
+            $attachment->storage_path,
+            $attachment->original_name,
+            ['Content-Type' => $attachment->mime ?: 'application/octet-stream'],
+        );
+    }
+
+    private function attachmentPayload(MemoAttachment $attachment): array
+    {
+        return [
+            'id' => $attachment->id,
+            'name' => $attachment->original_name,
+            'mime' => $attachment->mime,
+            'size' => (int) $attachment->size,
+            'url' => "/api/v1/memos/{$attachment->memo_id}/attachments/{$attachment->id}/file",
         ];
     }
 

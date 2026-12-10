@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck, Forward, Send, ArrowRight } from 'lucide-react';
 import { api, errorText } from '@/shared/api';
 import { useAuth } from '@/features/auth/authStore';
-import type { Ann, MemoView, TrackingStatus } from '@/shared/types';
+import type { Ann, MemoAttachment, MemoView, TrackingStatus } from '@/shared/types';
 import { useEditor } from './store/editorStore';
 import { loadDocument, LoadedDoc } from './store/loadDocument';
 import { useAutosave } from './hooks';
@@ -18,11 +18,31 @@ import { TrackingTimeline } from './components/TrackingTimeline';
 import { Contributions } from './components/Contributions';
 import { MemoTemplate, A4 } from '@/shared/memoTemplate';
 
+function formatAttachmentSize(size: number): string {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function downloadAttachment(attachment: MemoAttachment): Promise<void> {
+  const requestUrl = attachment.url.replace(/^\/api\/v1/, '');
+  const { data } = await api.get<Blob>(requestUrl, { responseType: 'blob' });
+  const objectUrl = URL.createObjectURL(data);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = attachment.name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 export default function MemoPage() {
-  const { id } = useParams(); const nav = useNavigate(); const qc = useQueryClient();
+  const { id } = useParams(); const nav = useNavigate(); const qc = useQueryClient(); const location = useLocation();
   const me = useAuth((s) => s.me)!;
-  const { data, error, refetch } = useQuery({ queryKey: ['memo', id], queryFn: async () => {
-    const result = (await api.get<MemoView>(`/memos/${id}`)).data;
+  const sentView = new URLSearchParams(location.search).get('view') === 'sent';
+  const { data, error, refetch } = useQuery({ queryKey: ['memo', id, sentView ? 'sent' : 'inbox'], queryFn: async () => {
+    const result = (await api.get<MemoView>(`/memos/${id}`, { params: sentView ? { view: 'sent' } : {} })).data;
     void qc.invalidateQueries({ queryKey: ['inbox-unread-count', me.id] });
     void qc.invalidateQueries({ queryKey: ['memos', 'inbox'] });
     return result;
@@ -71,12 +91,12 @@ export default function MemoPage() {
 
   useEffect(() => {
     if (!data) return;
-    const isDraftAuthor = data.memo.status === 'draft' && data.memo.created_by === me.id;
+    const canEditDraft = data.memo.can_edit ?? data.memo.created_by === me.id;
     const anns: Ann[] = data.annotations.map((a) => ({ id: `s-${a.id}`, serverId: a.id, page: a.page_number, tool: a.tool, authorId: a.author_id, geometry: a.geometry, style: a.style, classification: a.classification }));
     useEditor.getState().init({ 
       memoId: data.memo.id, 
       routeId: data.route.id, 
-      readOnly: data.memo.status === 'closed' || (data.memo.status === 'draft' && !isDraftAuthor),
+      readOnly: sentView || data.memo.status === 'closed' || (data.memo.status === 'draft' && !canEditDraft),
       annotations: anns, 
       notes: data.notes, 
       replies: data.replies, 
@@ -98,7 +118,7 @@ export default function MemoPage() {
     } else if (data.document.url) {
       loadDocument(data.document.url, data.document.mime, data.document.page_dims).then(setDoc);
     }
-  }, [data, me.id]);
+  }, [data, me.id, sentView]);
 
   useAutosave();
 
@@ -122,6 +142,7 @@ export default function MemoPage() {
 
   const isDraft = data.memo.status === 'draft';
   const isAuthor = data.memo.created_by === me.id;
+  const canSendDraft = isDraft && (data.memo.can_send ?? isAuthor);
   const isTemplate = data.document.kind === 'template';
   const isThruChainActive = !!data.memo.thru_chain?.length && !data.memo.thru_completed_at;
 
@@ -167,7 +188,7 @@ export default function MemoPage() {
             <CheckCheck size={16} /> Tracking{trackingLoading ? '…' : ''}
           </button>
         )}
-        {!isDraft && isTemplate && <Contributions memoId={data.memo.id} userId={me.id} />}
+        {!isDraft && isTemplate && !sentView && <Contributions memoId={data.memo.id} userId={me.id} />}
         <button className="btn btn-ghost" onClick={() => window.print()} title="Print memo">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="6 9 6 2 18 2 18 9"></polyline>
@@ -176,13 +197,37 @@ export default function MemoPage() {
           </svg>
           Print
         </button>
-        {isDraft && isAuthor
-          ? <button className="btn btn-primary" onClick={() => setSendOpen(true)}><Send size={16} /> Send</button>
+        {isDraft
+          ? canSendDraft && <button className="btn btn-primary" onClick={() => setSendOpen(true)}><Send size={16} /> Send</button>
           : <>
               {!isAuthor && !isThruChainActive && <button className="btn btn-ghost" onClick={complete}><CheckCheck size={16} /> Mark done</button>}
               {!isThruChainActive && <button className="btn btn-primary" onClick={() => setFwd(true)}><Forward size={16} /> Forward</button>}
             </>}
       </header>
+      {(data.attachments?.length ?? 0) > 0 && (
+        <section aria-label="Memo attachments" className="border-b border-surface-line bg-white px-4 py-3">
+          <h2 className="mb-2 text-sm font-bold">Attachments</h2>
+          <ul className="space-y-1">
+            {(data.attachments ?? []).map((attachment) => (
+              <li key={attachment.id}>
+                <button
+                  type="button"
+                  className="text-sm font-semibold text-brand-700 hover:underline"
+                  onClick={async () => {
+                    try { await downloadAttachment(attachment); }
+                    catch (e) { setMsg(errorText(e)); }
+                  }}
+                >
+                  {attachment.name}
+                </button>
+                <span className="ml-2 text-xs text-ink-soft">
+                  {attachment.mime || 'Document'}{attachment.size ? ` · ${formatAttachmentSize(attachment.size)}` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <Toolbar />
       <div className="flex min-h-0 flex-1" data-memo-ref={data.memo.ref_no} data-memo-timestamp={new Date().toLocaleString()}>
         {isTemplate && templatePreview ? (

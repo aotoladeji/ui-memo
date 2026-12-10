@@ -14,11 +14,14 @@ class UserAdminController extends Controller
 
     public function index(Request $r)
     {
-        $deptIds = $this->scope->departmentIds($r->user());
+        $actor = $r->user();
+        $deptIds = $this->scope->departmentIds($actor);
+        $isUnitHead = $actor->role === 'unit_head';
         $s = trim((string) $r->query('q', ''));
         $users = User::with('unit:id,name,code,department_id')
             ->where('is_active', true)  // Only show active users
-            ->when($deptIds !== null, fn ($q) => $q->whereHas('unit', fn ($u) => $u->whereIn('department_id', $deptIds))->whereIn('role', ['staff', 'unit_head']))
+            ->when($isUnitHead, fn ($q) => $q->where('unit_id', $actor->unit_id)->where('role', 'staff'))
+            ->when(! $isUnitHead && $deptIds !== null, fn ($q) => $q->whereHas('unit', fn ($u) => $u->whereIn('department_id', $deptIds))->whereIn('role', ['staff', 'unit_head']))
             ->when($s, fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', "%$s%")->orWhere('staff_no', 'like', "$s%")))
             ->orderBy('name');
 
@@ -31,13 +34,24 @@ class UserAdminController extends Controller
 
     public function store(Request $r)
     {
+        $actor = $r->user();
+        $isUnitHead = $actor->role === 'unit_head';
+
+        if ($isUnitHead) {
+            abort_unless($actor->unit_id, 422, 'A unit head must belong to a unit.');
+            $r->merge(['unit_id' => $actor->unit_id, 'role' => 'staff']);
+        }
+
         $d = $r->validate([
             'staff_no' => 'required|max:30|unique:users', 'name' => 'required|max:160', 'email' => 'required|email|unique:users',
             'password' => 'required|min:10', 'unit_id' => 'required|exists:units,id',
-            'role' => 'required|in:admin,unit_head,staff', 'is_executive' => 'boolean',
+            'role' => 'required|in:admin,unit_head,staff,principal_officer', 'is_executive' => 'boolean',
             'position' => 'nullable|in:HOD,Dean,VC,DVC,Registrar,Bursar,Director',
         ]);
-        $actor = $r->user();
+        if ($isUnitHead) {
+            $d['unit_id'] = $actor->unit_id;
+            $d['role'] = 'staff';
+        }
         abort_if($d['role'] === 'admin' && !$actor->isSuperAdmin(), 403, 'Only SuperAdmin creates Admins.');
         $unit = \App\Models\Unit::findOrFail($d['unit_id']);
         abort_unless($this->scope->canUnit($actor, $unit), 403, 'Unit is outside your scope.');
@@ -50,7 +64,9 @@ class UserAdminController extends Controller
 
     public function update(Request $r, User $user)
     {
-        abort_unless($this->scope->canUser($r->user(), $user), 403);
+        $actor = $r->user();
+        abort_unless($this->scope->canUser($actor, $user), 403);
+        $isUnitHead = $actor->role === 'unit_head';
         $d = $r->validate([
             'name' => 'sometimes|max:160', 
             'email' => 'sometimes|email|unique:users,email,' . $user->id,
@@ -60,17 +76,27 @@ class UserAdminController extends Controller
             'is_executive' => 'boolean',
             'can_send_global_broadcast' => 'boolean',
             'password' => 'sometimes|min:10',
-            'role' => 'sometimes|in:admin,unit_head,staff',
+            'role' => 'sometimes|in:admin,unit_head,staff,principal_officer',
             'position' => 'nullable|in:HOD,Dean,VC,DVC,Registrar,Bursar,Director',
         ]);
         
-        $actor = $r->user();
         // Only SuperAdmin can assign admin role or modify can_send_global_broadcast
         if (isset($d['role']) && $d['role'] === 'admin' && !$actor->isSuperAdmin()) {
             abort(403, 'Only SuperAdmin can assign Admin role.');
         }
         if (isset($d['can_send_global_broadcast']) && !$actor->isSuperAdmin()) {
             abort(403, 'Only SuperAdmin can modify global broadcast permission.');
+        }
+
+        if ($isUnitHead) {
+            if (isset($d['role'])) {
+                abort_unless($d['role'] === 'staff', 403, 'Unit heads can only manage staff accounts.');
+                unset($d['role']);
+            }
+            if (isset($d['unit_id'])) {
+                abort_unless((int) $d['unit_id'] === (int) $actor->unit_id, 403, 'Unit heads cannot move staff to another unit.');
+                $d['unit_id'] = $actor->unit_id;
+            }
         }
         
         if (isset($d['unit_id'])) abort_unless($this->scope->canUnit($actor, \App\Models\Unit::findOrFail($d['unit_id'])), 403);

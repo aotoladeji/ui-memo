@@ -32,6 +32,8 @@ export default function AppLayout() {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [loc.pathname]);
   const isAdmin = me?.role === "super_admin" || me?.role === "admin";
+  const canManagePeople = isAdmin || me?.role === "unit_head";
+  const canPrepareOnBehalf = me?.role === "super_admin" || me?.role === "unit_head" || me?.role === "principal_officer";
   const { data: unread, isError: unreadError } = useQuery({
     queryKey: ['inbox-unread-count', me?.id],
     queryFn: async () => (await api.get<{ count: number }>('/memos/unread-count')).data.count,
@@ -86,10 +88,18 @@ export default function AppLayout() {
         <NavLink to="/drafts" className={link}>
           <FileText size={16} /> Drafts
         </NavLink>
+        <NavLink to="/documents" className={link}>
+          <FileText size={16} /> Documents
+        </NavLink>
         <NavLink to="/memos/new" className={link}>
           <FilePlus2 size={16} /> New memo
         </NavLink>
-        {isAdmin && (
+        {canPrepareOnBehalf && (
+          <NavLink to="/drafting" className={link}>
+            <FileText size={16} /> Drafting
+          </NavLink>
+        )}
+        {canManagePeople && (
           <p className="mb-1 mt-4 px-3 text-xs font-bold text-ink-soft">
             Administration
           </p>
@@ -99,7 +109,7 @@ export default function AppLayout() {
             <Building2 size={16} /> Faculty/Unit
           </NavLink>
         )}
-        {isAdmin && (
+        {canManagePeople && (
           <NavLink to="/admin/people" className={link}>
             <Users size={16} /> People
           </NavLink>
