@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Actions\{InitiateMemo, SendMemo};
 use App\Http\Controllers\Controller;
 use App\Models\{AuditLog, Memo, MemoAttachment, MemoContribution, MemoDocument, MemoDraftingRequest, MemoRecipient, MemoRoute, Minute, MinuteReply, Unit, User};
-use App\Services\{ChainVisibility, RoutingGuard};
+use App\Services\{ChainVisibility, MemoAudience, RoutingGuard};
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -32,7 +32,7 @@ class MemoController extends Controller
         $perPage = min(self::MAX_PER_PAGE, max(1, (int) ($d['per_page'] ?? self::DEFAULT_PER_PAGE)));
 
         $q = Memo::visibleTo($user)
-            ->with(['author.unit.department','document'])
+            ->with(['author.unit.department','document','distributionTargets'])
             ->latest('memos.id');
 
         match ($box) {
@@ -194,7 +194,17 @@ class MemoController extends Controller
                 ->get()
                 ->groupBy('route_id');
 
-        $data = $memos->map(function ($m) use ($user, $box, $unreadMemoIds, $thruPendingMemoIds, $receivedAtByMemo, $sentRoutes, $sentRecipients, $chainRecipients, $finalRoutes, $finalRecipients, $contributionStates) {
+        $ccRows = $memoIds->isEmpty()
+            ? collect()
+            : MemoRecipient::whereIn('memo_id', $memoIds)
+                ->where('recipient_type', 'cc')
+                ->with('user:id,name,staff_no')
+                ->orderBy('id')
+                ->get()
+                ->groupBy('memo_id');
+        $audience = app(MemoAudience::class);
+
+        $data = $memos->map(function ($m) use ($user, $box, $unreadMemoIds, $thruPendingMemoIds, $receivedAtByMemo, $sentRoutes, $sentRecipients, $chainRecipients, $finalRoutes, $finalRecipients, $contributionStates, $ccRows, $audience) {
             $author = $m->author;
             $dept = $author?->unit?->department?->name ?? $author?->unit?->name ?? '';
             $unread = isset($unreadMemoIds[$m->id]);
@@ -240,6 +250,8 @@ class MemoController extends Controller
                     'to' => $tpl['to'] ?? '',
                     'thru' => $tpl['thru'] ?? [],
                     'cc' => $tpl['cc'] ?? [],
+                    'distribution' => $audience->distribution($m, $user, $m->distributionTargets),
+                    'cc_recipients' => $audience->ccRecipients($m, $ccRows->get($m->id, collect())),
                     'date' => $tpl['date'] ?? '',
                     'body' => $tpl['body'] ?? '',
                     'signature' => $tpl['signature'] ?? ['name' => $author?->name ?? '', 'title' => '', 'unit' => ''],
@@ -352,8 +364,10 @@ class MemoController extends Controller
             $template['body'] = $template['body'] ?? '';
 
             // The principal, not the secretary or assigned drafter, supplies every fixed identity field.
-            $template['from_name'] = $credentialUser->name;
-            $template['from_staff_no'] = $credentialUser->staff_no ?? '';
+            $fromType = ($template['from_type'] ?? 'name') === 'designation' ? 'designation' : 'name';
+            $template['from_type'] = $fromType;
+            $template['from_name'] = $fromType === 'designation' ? $this->principalDesignation($credentialUser) : $credentialUser->name;
+            $template['from_staff_no'] = $fromType === 'name' ? ($credentialUser->staff_no ?? '') : '';
             $template['department_name'] = $dept?->name ?? $unit?->name ?? '';
             if ($dept?->id) {
                 $template['department_id'] = $dept->id;
@@ -398,6 +412,23 @@ class MemoController extends Controller
         $memo = $initiate->handle($credentialUser, $d, $r->file('file'));
         $this->recordDrafterAndRequest($memo, $user, $draftingRequest);
         return response()->json(['id' => $memo->id, 'ref_no' => $memo->ref_no], 201);
+    }
+
+    private function principalDesignation(User $user): string
+    {
+        $positions = [
+            'HOD' => 'Head of Department',
+            'Dean' => 'Dean',
+            'VC' => 'Vice-Chancellor',
+            'DVC' => 'Deputy Vice-Chancellor',
+            'Registrar' => 'Registrar',
+            'Bursar' => 'Bursar',
+            'Director' => 'Director',
+        ];
+        $designation = $user->position
+            ? ($positions[$user->position] ?? $user->position)
+            : ($user->designation ?? '');
+        return $designation ?: $user->name;
     }
 
     private function recordDrafterAndRequest(Memo $memo, User $actualDrafter, ?MemoDraftingRequest $request): void
@@ -457,8 +488,10 @@ class MemoController extends Controller
             if (isset($d['subject'])) {
                 $merged['subject'] = $d['subject'];
             }
-            $merged['from_name'] = $credentialUser->name;
-            $merged['from_staff_no'] = $credentialUser->staff_no ?? '';
+            $fromType = ($merged['from_type'] ?? 'name') === 'designation' ? 'designation' : 'name';
+            $merged['from_type'] = $fromType;
+            $merged['from_name'] = $fromType === 'designation' ? $this->principalDesignation($credentialUser) : $credentialUser->name;
+            $merged['from_staff_no'] = $fromType === 'name' ? ($credentialUser->staff_no ?? '') : '';
             $merged['department_name'] = $dept?->name ?? $unit?->name ?? '';
             if ($dept?->id) {
                 $merged['department_id'] = $dept->id;
@@ -501,28 +534,53 @@ class MemoController extends Controller
             'thru_user_ids.*' => 'integer|exists:users,id',
             'editor_ids' => 'array',
             'editor_ids.*' => 'integer|exists:users,id',
+            'recipient_unit_ids' => 'array',
+            'recipient_unit_ids.*' => 'integer',
+            'cc_user_ids' => 'array',
+            'cc_user_ids.*' => 'integer|exists:users,id',
+            'distribution' => 'array|max:100',
+            'distribution.*.target_type' => 'required|in:faculty,unit,user',
+            'distribution.*.target_id' => 'required|integer|min:1',
+            'distribution.*.hidden' => 'boolean',
         ]);
-        $send->handle($r->user(), $memo, $d['recipient_ids'] ?? [], $d['thru_user_ids'] ?? [], $d['editor_ids'] ?? []);
+        $send->handle(
+            $r->user(),
+            $memo,
+            $d['recipient_ids'] ?? [],
+            $d['thru_user_ids'] ?? [],
+            $d['editor_ids'] ?? [],
+            $d['recipient_unit_ids'] ?? [],
+            $d['cc_user_ids'] ?? [],
+            $d['distribution'] ?? [],
+        );
         return ['status' => 'sent'];
     }
 
     /** Memo + FILTERED annotations/notes/replies/minutes/minuteReplies for this viewer. Masked items are never serialised. */
-    public function show(Request $r, Memo $memo, ChainVisibility $vis)
+    public function show(Request $r, Memo $memo, ChainVisibility $vis, MemoAudience $audience)
     {
         $d = $r->validate([
             'route_id' => 'nullable|integer|min:1',
             'view' => 'nullable|in:inbox,sent',
         ]);
         $sentView = ($d['view'] ?? 'inbox') === 'sent';
-        $v = $vis->view(
-            $memo,
-            $r->user(),
-            isset($d['route_id']) ? (int) $d['route_id'] : null,
-            $sentView,
-        );   // 404 if not a recipient
-        MemoRecipient::where(['memo_id' => $memo->id, 'user_id' => $r->user()->id, 'route_id' => $v['route']->id])
+        $viewer = $r->user();
+        try {
+            $v = $vis->view(
+                $memo,
+                $viewer,
+                isset($d['route_id']) ? (int) $d['route_id'] : null,
+                $sentView,
+            );   // 404 if not a recipient
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            // SuperAdmins may audit a memo they did not receive, including hidden distribution.
+            abort_unless($viewer->isSuperAdmin(), 404);
+            $origin = MemoRoute::where('memo_id', $memo->id)->where('kind', 'origin')->orderBy('id')->firstOrFail();
+            $v = ['route' => $origin] + $vis->viewAt($memo, $origin->path, $viewer->id);
+        }
+        MemoRecipient::where(['memo_id' => $memo->id, 'user_id' => $viewer->id, 'route_id' => $v['route']->id])
             ->whereNull('read_at')->update(['read_at' => now()]);
-        AuditLog::record($memo, $r->user(), 'memo.viewed', ['route_id' => $v['route']->id, 'view' => $sentView ? 'sent' : 'inbox']);
+        AuditLog::record($memo, $viewer, 'memo.viewed', ['route_id' => $v['route']->id, 'view' => $sentView ? 'sent' : 'inbox']);
 
         $doc = $memo->document;
         $isTemplate = $doc && $doc->kind === 'template';
@@ -570,6 +628,8 @@ class MemoController extends Controller
                 'kind' => $isTemplate ? 'template' : 'file',
                 'template' => $isTemplate ? ($doc->template_data ?? null) : null,
             ],
+            'distribution' => $isTemplate ? $audience->distribution($memo, $viewer) : [],
+            'cc_recipients' => $isTemplate ? $audience->ccRecipients($memo) : [],
             'annotations' => $v['annotations'],
             'notes' => $v['notes'],
             'replies' => $v['replies'],

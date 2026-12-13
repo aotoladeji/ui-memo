@@ -26,7 +26,7 @@ const PermissionManager = lazy(() => import('@/features/permissions/PermissionMa
  *  /inbox  /sent  /drafts
  *  /memos/new          compose
  *  /memos/:id          viewer + editor
- *  /admin/org|people   SuperAdmin, Admin
+ *  /admin/org|people   SuperAdmin, Admin, organization logins (scoped)
  *  /admin/permissions  SuperAdmin
  */
 export const routes: RouteObject[] = [
@@ -51,21 +51,24 @@ export const routes: RouteObject[] = [
             { path: 'documents', element: <DocumentsPage /> },
             {
               path: 'drafting',
-              element: <RequireRole roles={['super_admin', 'unit_head', 'principal_officer']} />,
+              element: <RequireRole roles={['super_admin', 'admin', 'unit_head', 'principal_officer', 'staff']} />,
               children: [{ index: true, element: <DraftingPage /> }],
             },
             {
-              path: 'admin', element: <RequireRole roles={['super_admin', 'admin']} />,
+              path: 'admin', element: <RequireRole roles={['super_admin', 'admin', 'org_account']} />,
               children: [
                 { index: true, element: <Navigate to="org" replace /> },
                 { path: 'org', element: <OrgPage /> },
-                { path: 'template/:departmentId', element: <TemplateEditorPage /> },
+                {
+                  path: 'template/:departmentId',
+                  element: <RequireRole roles={['super_admin', 'admin']}><TemplateEditorPage /></RequireRole>,
+                },
                 { path: 'permissions', element: <RequireRole roles={['super_admin']} />, children: [{ index: true, element: <PermissionManager /> }] },
               ],
             },
             {
               path: 'admin/people',
-              element: <RequireRole roles={['super_admin', 'admin', 'unit_head']} />,
+              element: <RequireRole roles={['super_admin', 'admin', 'org_account']} />,
               children: [{ index: true, element: <PeoplePage /> }],
             },
             { path: '*', element: <NotFound /> },

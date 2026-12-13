@@ -24,6 +24,7 @@ class Memo extends Model
     public function attachments() { return $this->hasMany(MemoAttachment::class); }
     public function routes() { return $this->hasMany(MemoRoute::class); }
     public function recipients() { return $this->hasMany(MemoRecipient::class); }
+    public function distributionTargets() { return $this->hasMany(MemoDistributionTarget::class); }
     public function minutes() { return $this->hasMany(Minute::class); }
     public function contributions() { return $this->hasMany(MemoContribution::class); }
 

@@ -8,6 +8,7 @@ export type TemplateFields = Omit<Pick<MemoTemplate, 'to' | 'thru' | 'cc' | 'dat
   subject: string;
   from_name: string;
   from_staff_no: string;
+  from_type: 'name' | 'designation';
   signature_name: string;
   signature_title: string;
   signature_unit: string;
@@ -78,10 +79,15 @@ export function TemplateForm({ value, onChange, units, unitsLoading, unitsError 
         <input className="field mt-1" value={value.subject} onChange={(e) => set('subject', e.target.value)} maxLength={255} required placeholder="e.g. Request for After-Hours Office Access" /></label>
       
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block text-sm font-bold">From (Name)
-          <input className="field mt-1 bg-surface-soft" value={value.from_name} readOnly disabled title="Auto-filled from your profile" /></label>
+        <label className="block text-sm font-bold">From (Name or Designation)
+          <select className="field mt-1" value={value.from_type} onChange={(e) => set('from_type', e.target.value as TemplateFields['from_type'])}>
+            <option value="name">Individual name</option>
+            <option value="designation">Designation</option>
+          </select>
+        </label>
         <label className="block text-sm font-bold">From (Staff No.)
-          <input className="field mt-1 bg-surface-soft" value={value.from_staff_no} readOnly disabled title="Auto-filled from your profile" /></label>
+          <input className="field mt-1 bg-surface-soft" value={value.from_type === 'name' ? value.from_staff_no : ''} readOnly disabled title="Auto-filled from your profile; omitted when printing a designation" /></label>
+        <p className="text-xs text-ink-soft sm:col-span-2">Rendered FROM: <b>{value.from_type === 'designation' ? 'Official designation' : value.from_name}</b></p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">

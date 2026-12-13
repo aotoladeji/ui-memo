@@ -7,6 +7,7 @@ import {
 } from "@/shared/memoTemplate";
 import { useDepartmentLogo } from "@/shared/useDepartmentLogo";
 import type { ReactNode } from 'react';
+import type { MemoCcRecipient, MemoDistributionTarget } from '@/shared/types';
 
 const SERIF = "'Times New Roman', Times, serif";
 const SANS = "Calibri, 'Segoe UI', Arial, sans-serif";
@@ -128,13 +129,24 @@ export function TemplateSheet({
   page,
   width,
   viewerUnitName,
+  distribution = [],
+  ccRecipients = [],
 }: {
   t: MemoTemplate;
   page: number;
   width: number;
   viewerUnitName?: string | null;
+  distribution?: MemoDistributionTarget[];
+  ccRecipients?: MemoCcRecipient[];
 }) {
   const pages = paginate(t.body);
+  const printedCc = [...(t.cc ?? [])];
+  for (const recipient of ccRecipients) {
+    const name = recipient.name?.trim();
+    if (name && !printedCc.some((item) => item.trim().toLowerCase() === name.toLowerCase())) {
+      printedCc.push(name);
+    }
+  }
   const first = page === 1,
     last = page === pages.length;
   const deptLogo = useDepartmentLogo(t.department_id, first);
@@ -492,10 +504,20 @@ export function TemplateSheet({
                 <p style={{ margin: "8px 0 0" }}>{t.signature.unit}</p>
               )}
             </div>
-            {t.cc && t.cc.length > 0 && (
+            {distribution.length > 0 && (
+              <div style={{ marginTop: 24, fontSize: 11, lineHeight: "16px" }}>
+                <p style={{ margin: 0, fontWeight: 700 }}>DISTRIBUTION:</p>
+                {distribution.map((target, idx) => (
+                  <p key={`${target.type}-${target.id}-${idx}`} style={{ margin: "4px 0 0", paddingLeft: 8 }}>
+                    {target.label}
+                  </p>
+                ))}
+              </div>
+            )}
+            {printedCc.length > 0 && (
               <div style={{ marginTop: 24, fontSize: 11, lineHeight: "16px" }}>
                 <p style={{ margin: 0, fontWeight: 700 }}>CC:</p>
-                {t.cc.map((ccItem, idx) => {
+                {printedCc.map((ccItem, idx) => {
                   // Check if this CC item matches the viewer's unit
                   const isViewerUnit =
                     viewerUnitName &&

@@ -25,15 +25,28 @@ import { api } from "@/shared/api";
 const link = ({ isActive }: { isActive: boolean }) =>
   `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold ${isActive ? "bg-brand-600 text-white" : "hover:bg-brand-50"}`;
 
+interface DraftingNavRequest { drafter: { id: number } | null; status?: string }
+
 export default function AppLayout() {
   const { me, logout } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [loc.pathname]);
-  const isAdmin = me?.role === "super_admin" || me?.role === "admin";
-  const canManagePeople = isAdmin || me?.role === "unit_head";
-  const canPrepareOnBehalf = me?.role === "super_admin" || me?.role === "unit_head" || me?.role === "principal_officer";
+  const isSuperAdmin = me?.role === "super_admin";
+  const isAdmin = isSuperAdmin || me?.role === "admin";
+  const isOrgAccount = me?.role === "org_account";
+  const canManageOrg = isAdmin || isOrgAccount;
+  const canManagePeople = canManageOrg;
+  const canPrepareOnBehalf = isSuperAdmin || me?.role === "unit_head" || me?.role === "principal_officer";
+  const accountLabel = me?.display_title || me?.title || me?.role || "";
+  const { data: draftingRequests = [] } = useQuery({
+    queryKey: ['drafting-requests'],
+    queryFn: async () => (await api.get<DraftingNavRequest[]>('/drafting-requests')).data,
+    enabled: !!me,
+  });
+  const hasAssignedDrafting = draftingRequests.some((request) => request.drafter?.id === me?.id);
+  const canViewDrafting = canPrepareOnBehalf || hasAssignedDrafting;
   const { data: unread, isError: unreadError } = useQuery({
     queryKey: ['inbox-unread-count', me?.id],
     queryFn: async () => (await api.get<{ count: number }>('/memos/unread-count')).data.count,
@@ -94,7 +107,7 @@ export default function AppLayout() {
         <NavLink to="/memos/new" className={link}>
           <FilePlus2 size={16} /> New memo
         </NavLink>
-        {canPrepareOnBehalf && (
+        {canViewDrafting && (
           <NavLink to="/drafting" className={link}>
             <FileText size={16} /> Drafting
           </NavLink>
@@ -104,7 +117,7 @@ export default function AppLayout() {
             Administration
           </p>
         )}
-        {isAdmin && (
+        {canManageOrg && (
           <NavLink to="/admin/org" className={link}>
             <Building2 size={16} /> Faculty/Unit
           </NavLink>
@@ -114,14 +127,14 @@ export default function AppLayout() {
             <Users size={16} /> People
           </NavLink>
         )}
-        {me?.role === "super_admin" && (
+        {isSuperAdmin && (
           <NavLink to="/admin/permissions" className={link}>
             <ShieldCheck size={16} /> Permissions
           </NavLink>
         )}
         <div className="mt-auto border-t border-surface-line pt-3 text-sm">
           <p className="font-bold">{me?.name}</p>
-          <p className="mb-2 text-ink-soft">{me?.role}</p>
+          <p className="mb-2 text-ink-soft">{accountLabel}</p>
           <NavLink to="/change-password" className={link}>
             <Lock size={16} /> Change password
           </NavLink>

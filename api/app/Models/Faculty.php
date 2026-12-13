@@ -11,4 +11,5 @@ class Faculty extends Model
     protected $table = 'faculties';
     protected $guarded = ['id'];
     public function departments() { return $this->hasMany(Department::class); }
+    public function account() { return $this->belongsTo(User::class, 'account_user_id'); }
 }

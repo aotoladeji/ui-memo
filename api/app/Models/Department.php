@@ -28,4 +28,5 @@ class Department extends Model
 
     public function faculty() { return $this->belongsTo(Faculty::class); }
     public function units() { return $this->hasMany(Unit::class); }
+    public function account() { return $this->belongsTo(User::class, 'account_user_id'); }
 }

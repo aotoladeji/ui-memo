@@ -118,5 +118,33 @@ describe('TemplateSheet', () => {
     expect(screen.getByText(/\(continued\)/)).toBeTruthy();
     expect(screen.getByText(/Page 2 of/)).toBeTruthy();
   });
+
+  it('prints the distribution list and merges CC recipients without duplicating free-text CC', async () => {
+    await as('st001@ui.edu.ng');
+    await wrap(<TemplateSheet
+      t={{ ...base, cc: ['Registry', 'Bursary'] }}
+      page={1}
+      width={595}
+      distribution={[
+        { type: 'faculty', id: 1, label: 'Faculty of Science', hidden: false },
+        { type: 'unit', id: 2, label: 'ICT Unit', hidden: true },
+      ]}
+      ccRecipients={[{ id: 3, name: 'Bursary' }, { id: 4, name: 'Audit Unit' }]}
+    />);
+    expect(screen.getByText('DISTRIBUTION:')).toBeTruthy();
+    expect(screen.getByText('Faculty of Science')).toBeTruthy();
+    expect(screen.getByText('ICT Unit')).toBeTruthy();
+    expect(screen.getByText('CC:')).toBeTruthy();
+    expect(screen.getByText('Registry')).toBeTruthy();
+    expect(screen.getAllByText('Bursary')).toHaveLength(1);
+    expect(screen.getByText('Audit Unit')).toBeTruthy();
+  });
+
+  it('omits distribution and CC blocks when nothing is printed', async () => {
+    await as('st001@ui.edu.ng');
+    await wrap(<TemplateSheet t={{ ...base, cc: [] }} page={1} width={595} distribution={[]} ccRecipients={[]} />);
+    expect(screen.queryByText('DISTRIBUTION:')).toBeNull();
+    expect(screen.queryByText('CC:')).toBeNull();
+  });
 });
 

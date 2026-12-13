@@ -39,16 +39,28 @@ class ForwardToNextInChain
                 abort_if($outbox && $outbox->status !== 'completed', 409, 'Final recipients are still being prepared. Try forwarding again shortly.');
             }
 
-            $recipientIds = $isLastThru
+            $pendingFinal = $isLastThru
                 ? MemoRecipient::where('memo_id', $locked->id)
-                    ->where('recipient_type', 'to')
+                    ->whereIn('recipient_type', ['to', 'cc', 'distribution'])
                     ->whereNull('delivered_at')
-                    ->pluck('user_id')
-                    ->map(fn ($id) => (int) $id)
-                    ->all()
+                    ->get(['user_id', 'recipient_type', 'is_hidden_recipient'])
+                    ->unique('user_id')
+                    ->values()
+                : collect();
+
+            $recipientIds = $isLastThru
+                ? $pendingFinal->pluck('user_id')->map(fn ($id) => (int) $id)->all()
                 : [$thruChain[$nextIndex]];
 
-            $route = $this->forwardMemo->handle($user, $locked, [
+            $typedRecipients = $isLastThru
+                ? $pendingFinal->map(fn ($recipient) => [
+                    'user_id' => (int) $recipient->user_id,
+                    'recipient_type' => $recipient->recipient_type,
+                    'is_hidden_recipient' => (bool) $recipient->is_hidden_recipient,
+                ])->all()
+                : null;
+
+            $payload = [
                 'recipient_ids' => $recipientIds,
                 'message' => $input['message'] ?? null,
                 'include_annotations' => $input['include_annotations'] ?? true,
@@ -56,7 +68,12 @@ class ForwardToNextInChain
                 'hidden_classifications' => $input['hidden_classifications'] ?? [],
                 'rules' => $input['rules'] ?? [],
                 'from_route_id' => $currentRecipient->route_id,
-            ], true);
+            ];
+            if ($typedRecipients !== null) {
+                $payload['recipients'] = $typedRecipients;
+            }
+
+            $route = $this->forwardMemo->handle($user, $locked, $payload, true);
 
             $currentRecipient->update(['forwarded_at' => now()]);
 
@@ -93,7 +110,7 @@ class ForwardToNextInChain
                 ];
             } else {
                 MemoRecipient::where('memo_id', $locked->id)
-                    ->where('recipient_type', 'to')
+                    ->whereIn('recipient_type', ['to', 'cc', 'distribution'])
                     ->whereNull('delivered_at')
                     ->whereIn('user_id', $recipientIds)
                     ->delete();

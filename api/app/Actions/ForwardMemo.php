@@ -24,11 +24,15 @@ class ForwardMemo
             $parent = $this->vis->viewerRoute($memo, $sender, $in['from_route_id'] ?? null);
 
             // 2. Forwarding is peer-to-peer. Tighten here if governance forbids leaving the unit.
-            $this->guard->assertCanSend($sender, 'peer', $in['recipient_ids']);
+            $typedRecipients = $in['recipients'] ?? null;
+            $recipientIds = $typedRecipients
+                ? array_values(array_unique(array_map(fn ($recipient) => (int) $recipient['user_id'], $typedRecipients)))
+                : array_values(array_unique(array_map('intval', $in['recipient_ids'] ?? [])));
+            $this->guard->assertCanSend($sender, 'peer', $recipientIds);
             $editorIds = array_values(array_unique(array_map('intval', $in['editor_ids'] ?? [])));
             if ($editorIds) {
                 abort_if($memo->document?->kind !== 'template', 422, 'Only template memos can be sent for editing.');
-                abort_if(array_diff($editorIds, $in['recipient_ids']) || in_array($sender->id, $editorIds, true), 422, 'Editors must be selected recipients.');
+                abort_if(array_diff($editorIds, $recipientIds) || in_array($sender->id, $editorIds, true), 422, 'Editors must be selected recipients.');
             }
 
             // 3. A sender can only reference (include or exclude) what they can see themselves.
@@ -54,9 +58,19 @@ class ForwardMemo
             }
 
             // 6. Recipients and audit trail.
-            foreach (array_unique($in['recipient_ids']) as $uid) {
-                MemoRecipient::create(['memo_id' => $memo->id, 'route_id' => $route->id, 'user_id' => $uid,
-                                       'recipient_type' => 'to', 'delivered_at' => now()]);
+            $seenRecipients = [];
+            foreach ($typedRecipients ?: array_map(fn ($uid) => ['user_id' => $uid, 'recipient_type' => 'to'], $recipientIds) as $recipient) {
+                $uid = (int) $recipient['user_id'];
+                if (! $uid || isset($seenRecipients[$uid])) continue;
+                $seenRecipients[$uid] = true;
+                MemoRecipient::create([
+                    'memo_id' => $memo->id,
+                    'route_id' => $route->id,
+                    'user_id' => $uid,
+                    'recipient_type' => $recipient['recipient_type'] ?? 'to',
+                    'is_hidden_recipient' => (bool) ($recipient['is_hidden_recipient'] ?? false),
+                    'delivered_at' => now(),
+                ]);
             }
             foreach ($editorIds as $editorId) {
                 MemoContribution::create([
@@ -66,7 +80,7 @@ class ForwardMemo
                 ]);
             }
             AuditLog::record($memo, $sender, 'memo.forwarded', [
-                'route_id' => $route->id, 'to' => $in['recipient_ids'],
+                'route_id' => $route->id, 'to' => $recipientIds,
                 'editor_ids' => $editorIds,
                 'mask' => ['annotations' => $route->annotation_mode, 'notes' => $route->note_mode,
                            'classes' => $route->hidden_classifications, 'rules' => $in['rules'] ?? []],

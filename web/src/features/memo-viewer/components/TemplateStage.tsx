@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useEditor } from '../store/editorStore';
 import { MemoTemplate, A4, paginate } from '@/shared/memoTemplate';
+import type { MemoCcRecipient, MemoDistributionTarget } from '@/shared/types';
 import { TemplateSheet } from '@/features/memo-template/TemplateSheet';
 import { DrawLayer } from './layers/DrawLayer';
 import { NoteLayer } from './layers/NoteLayer';
 import { MinuteLayer } from './layers/MinuteLayer';
 
 /** Template memo viewer with annotation support */
-export function TemplateStage({ template, refNo, viewerUnitName }: { template: MemoTemplate; refNo?: string; viewerUnitName?: string | null }) {
+export function TemplateStage({ template, refNo, viewerUnitName, distribution, ccRecipients }: { template: MemoTemplate; refNo?: string; viewerUnitName?: string | null; distribution?: MemoDistributionTarget[]; ccRecipients?: MemoCcRecipient[] }) {
   const scale = useEditor((s) => s.scale);
   const pages = paginate(template.body);
   const timestamp = new Date().toLocaleString();
@@ -15,13 +16,13 @@ export function TemplateStage({ template, refNo, viewerUnitName }: { template: M
   return (
     <div className="flex-1 overflow-auto bg-surface-deep p-4">
       {pages.map((_, i) => (
-        <TemplatePageFrame key={i} template={template} page={i + 1} scale={scale} refNo={refNo} timestamp={timestamp} viewerUnitName={viewerUnitName} />
+        <TemplatePageFrame key={i} template={template} page={i + 1} scale={scale} refNo={refNo} timestamp={timestamp} viewerUnitName={viewerUnitName} distribution={distribution} ccRecipients={ccRecipients} />
       ))}
     </div>
   );
 }
 
-function TemplatePageFrame({ template, page, scale, refNo, timestamp, viewerUnitName }: { template: MemoTemplate; page: number; scale: number; refNo?: string; timestamp: string; viewerUnitName?: string | null }) {
+function TemplatePageFrame({ template, page, scale, refNo, timestamp, viewerUnitName, distribution, ccRecipients }: { template: MemoTemplate; page: number; scale: number; refNo?: string; timestamp: string; viewerUnitName?: string | null; distribution?: MemoDistributionTarget[]; ccRecipients?: MemoCcRecipient[] }) {
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(page <= 2);
   
@@ -48,7 +49,7 @@ function TemplatePageFrame({ template, page, scale, refNo, timestamp, viewerUnit
         <>
           {/* Template content layer */}
           <div className="absolute inset-0 pointer-events-none">
-            <TemplateSheet t={template} page={page} width={W} viewerUnitName={viewerUnitName} />
+            <TemplateSheet t={template} page={page} width={W} viewerUnitName={viewerUnitName} distribution={distribution} ccRecipients={ccRecipients} />
           </div>
           
           {/* Annotation layers (same as PDF viewer) */}

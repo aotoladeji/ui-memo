@@ -12,4 +12,5 @@ class Unit extends Model
     protected $guarded = ['id'];
     public function department() { return $this->belongsTo(Department::class); }
     public function members() { return $this->hasMany(User::class); }
+    public function account() { return $this->belongsTo(User::class, 'account_user_id'); }
 }

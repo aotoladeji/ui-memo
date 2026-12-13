@@ -10,6 +10,7 @@ class MemoSendOutbox extends Model
 
     protected $casts = [
         'recipient_ids' => 'array',
+        'payload' => 'array',
         'attempts' => 'integer',
         'dispatched_at' => 'datetime',
         'processed_at' => 'datetime',

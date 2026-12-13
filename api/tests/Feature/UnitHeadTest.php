@@ -55,46 +55,40 @@ class UnitHeadTest extends TestCase
         $this->assertSame('unit_head', $this->staff->fresh()->role);
     }
 
-    public function test_unit_head_can_manage_only_own_staff(): void
+    public function test_unit_head_cannot_manage_people(): void
     {
         Sanctum::actingAs($this->unitHead);
 
-        $listed = collect($this->getJson('/api/v1/admin/users')->assertOk()->json('data'))->pluck('id');
-        $this->assertTrue($listed->contains($this->staff->id));
-        $this->assertFalse($listed->contains($this->otherStaff->id));
-        $this->assertFalse($listed->contains($this->unitHead->id));
-
+        $this->getJson('/api/v1/admin/users')->assertForbidden();
         $this->postJson('/api/v1/admin/users', [
-            'staff_no' => 'NEW001',
-            'name' => 'New Staff',
-            'email' => 'new@t.test',
-            'password' => 'password1234',
-            'unit_id' => $this->otherUnit->id,
-            'role' => 'unit_head',
-        ])->assertCreated()->assertJsonPath('unit_id', $this->unit->id)->assertJsonPath('role', 'staff');
-
-        $created = User::where('staff_no', 'NEW001')->firstOrFail();
-        $this->assertSame($this->unit->id, $created->unit_id);
-        $this->assertSame('staff', $created->role);
-
-        $this->patchJson("/api/v1/admin/users/{$this->staff->id}", ['name' => 'Managed Staff'])->assertOk();
-        $this->assertSame('Managed Staff', $this->staff->fresh()->name);
-
-        $this->patchJson("/api/v1/admin/users/{$this->otherStaff->id}", ['name' => 'Nope'])->assertForbidden();
-        $this->patchJson("/api/v1/admin/users/{$this->staff->id}", ['unit_id' => $this->otherUnit->id])->assertForbidden();
-        $this->patchJson("/api/v1/admin/users/{$this->staff->id}", ['role' => 'unit_head'])->assertForbidden();
-        $this->assertSame($this->unit->id, $this->staff->fresh()->unit_id);
-        $this->assertSame('staff', $this->staff->fresh()->role); // failed payloads did not partially alter earlier fields
+            'staff_no' => 'NEW001', 'name' => 'New Staff', 'email' => 'new@t.test', 'password' => 'password1234',
+            'unit_id' => $this->unit->id, 'role' => 'staff',
+        ])->assertForbidden();
+        $this->patchJson("/api/v1/admin/users/{$this->staff->id}", ['name' => 'Nope'])->assertForbidden();
+        $this->deleteJson("/api/v1/admin/users/{$this->staff->id}")->assertForbidden();
     }
 
-    public function test_unit_head_cannot_use_organization_admin_or_manage_outside_own_unit(): void
+    public function test_unit_head_cannot_use_organization_admin(): void
     {
         Sanctum::actingAs($this->unitHead);
-
         $this->getJson('/api/v1/admin/org')->assertForbidden();
-        $this->deleteJson("/api/v1/admin/users/{$this->otherStaff->id}")->assertForbidden();
-        $this->deleteJson("/api/v1/admin/users/{$this->staff->id}")->assertNoContent();
-        $this->assertFalse($this->staff->fresh()->is_active);
+    }
+
+    public function test_unit_head_can_message_any_other_unit_without_choosing_individual_staff(): void
+    {
+        Sanctum::actingAs($this->unitHead);
+        $memoId = $this->postJson('/api/v1/memos', [
+            'kind' => 'template', 'subject' => 'For Registry', 'routing_type' => 'peer',
+            'template' => ['to' => 'Registry', 'date' => '2026-12-11', 'body' => 'Hello Registry.'],
+        ])->assertCreated()->json('id');
+
+        $this->postJson("/api/v1/memos/{$memoId}/send", [
+            'recipient_ids' => [], 'recipient_unit_ids' => [$this->otherUnit->id], 'thru_user_ids' => [],
+        ])->assertOk();
+
+        $this->assertTrue(MemoRecipient::where('memo_id', $memoId)->where('user_id', $this->otherStaff->id)->where('recipient_type', 'to')->exists());
+        $this->assertFalse(MemoRecipient::where('memo_id', $memoId)->where('user_id', $this->staff->id)->where('recipient_type', 'to')->exists());
+        $this->assertTrue(MemoRecipient::where('memo_id', $memoId)->where('user_id', $this->otherStaff->id)->where('recipient_type', 'to')->whereNotNull('delivered_at')->exists());
     }
 
     public function test_unit_head_can_message_own_unit(): void

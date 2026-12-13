@@ -20,8 +20,14 @@ class OrgController extends Controller
     public function tree(Request $r)
     {
         $deptIds = $this->scope->departmentIds($r->user());
-        $query = Faculty::with(['departments' => fn ($q) => $deptIds === null ? $q : $q->whereIn('id', $deptIds),
-                                'departments.units'])->orderBy('name');
+        $unitIds = $this->scope->unitIds($r->user());
+        $query = Faculty::with([
+            'account:id,name,staff_no,email,is_active',
+            'departments' => fn ($q) => $deptIds === null ? $q : $q->whereIn('id', $deptIds),
+            'departments.account:id,name,staff_no,email,is_active',
+            'departments.units' => fn ($q) => $unitIds === null ? $q : $q->whereIn('id', $unitIds),
+            'departments.units.account:id,name,staff_no,email,is_active',
+        ])->orderBy('name');
 
         // Handle pagination if requested
         if ($r->has('page') || $r->has('per_page')) {
@@ -34,7 +40,13 @@ class OrgController extends Controller
     // Faculties
     public function storeFaculty(Request $r) { return response(Faculty::create($r->validate(['name' => 'required|max:160', 'code' => 'required|max:20|unique:faculties,code'])), 201); }
     public function updateFaculty(Request $r, Faculty $faculty) { $faculty->update($r->validate(['name' => 'sometimes|max:160', 'code' => "sometimes|max:20|unique:faculties,code,{$faculty->id}"])); return $faculty; }
-    public function destroyFaculty(Faculty $faculty) { abort_if($faculty->departments()->exists(), 409, 'Remove its departments first.'); $faculty->delete(); return response()->noContent(); }
+    public function destroyFaculty(Faculty $faculty)
+    {
+        abort_if($faculty->departments()->exists(), 409, 'Remove its departments first.');
+        $this->deactivateAccount($faculty->account_user_id);
+        $faculty->delete();
+        return response()->noContent();
+    }
 
     // Departments
     public function storeDepartment(Request $r)
@@ -153,6 +165,7 @@ class OrgController extends Controller
         if ($department->logo_path && Storage::disk('local')->exists($department->logo_path)) {
             Storage::disk('local')->delete($department->logo_path);
         }
+        $this->deactivateAccount($department->account_user_id);
         $department->delete();
         return response()->noContent();
     }
@@ -271,6 +284,7 @@ class OrgController extends Controller
     // Units
     public function storeUnit(Request $r)
     {
+        $this->abortIfUnitAccount($r->user());
         $d = $r->validate(['department_id' => 'required|exists:departments,id', 'name' => 'required|max:160', 'code' => 'required|max:20', 'head_user_id' => 'nullable|integer|exists:users,id']);
         abort_unless($this->scope->canDepartment($r->user(), $d['department_id']), 403);
 
@@ -344,9 +358,27 @@ class OrgController extends Controller
     }
     public function destroyUnit(Request $r, Unit $unit)
     {
+        $this->abortIfUnitAccount($r->user());
         abort_unless($this->scope->canUnit($r->user(), $unit), 403);
         abort_if($unit->members()->exists(), 409, 'Reassign its members first.');
+        $this->deactivateAccount($unit->account_user_id);
         $unit->delete();
         return response()->noContent();
+    }
+
+    /** A unit login administers people, not the unit hierarchy itself. */
+    private function abortIfUnitAccount(User $user): void
+    {
+        abort_if($user->isOrgAccount() && $user->account_scope_type === 'unit', 403, 'Unit logins cannot create or remove units.');
+    }
+
+    private function deactivateAccount(?int $userId): void
+    {
+        if (! $userId) return;
+        $account = User::find($userId);
+        if ($account && $account->isOrgAccount()) {
+            $account->forceFill(['is_active' => false])->save();
+            $account->tokens()->delete();
+        }
     }
 }

@@ -1,13 +1,15 @@
 import { samplePdf } from './pdf';
 
-export type Role = 'super_admin' | 'admin' | 'unit_head' | 'principal_officer' | 'staff';
+export type Role = 'super_admin' | 'admin' | 'org_account' | 'unit_head' | 'principal_officer' | 'staff';
+export type OrgScopeType = 'faculty' | 'department' | 'unit';
 export type Cls = 'standard' | 'executive' | 'confidential';
 
-export interface DUser { id: number; staff_no: string; name: string; email: string; password: string; role: Role; unit_id: number | null; is_executive: boolean; can_send_global_broadcast: boolean; is_active: boolean }
+export interface DUser { id: number; staff_no: string; name: string; email: string; password: string; role: Role; unit_id: number | null; is_executive: boolean; can_send_global_broadcast: boolean; is_active: boolean; title?: string | null; position?: string | null; designation?: string | null; must_change_password?: boolean; account_scope_type?: OrgScopeType | null; account_scope_id?: number | null }
 export interface DMemo { id: number; ref_no: string; subject: string; created_by: number; origin_unit_id: number | null; routing_type: 'internal_unit' | 'peer' | 'global'; priority: string; status: 'draft' | 'sent' | 'closed'; sent_at: string | null }
 export interface DDoc { memo_id: number; kind?: 'template' | 'file'; mime: string; page_count: number; page_dims: { w: number; h: number }[] | null; file_key: string | null; template?: any }
 export interface DRoute { id: number; memo_id: number; parent_route_id: number | null; depth: number; path: string; kind: 'origin' | 'forward'; from_user_id: number; annotation_mode: 'all' | 'none'; note_mode: 'all' | 'none'; hidden_classifications: string[]; message: string | null }
-export interface DRecipient { id: number; memo_id: number; route_id: number; user_id: number; recipient_type: 'author' | 'to'; read_at: string | null; action_state: 'none' | 'pending' | 'done' }
+export interface DRecipient { id: number; memo_id: number; route_id: number; user_id: number; recipient_type: 'author' | 'to' | 'thru' | 'cc' | 'distribution'; is_hidden_recipient?: boolean; delivered_at?: string | null; read_at: string | null; action_state: 'none' | 'pending' | 'done' }
+export interface DDistributionTarget { id: number; memo_id: number; target_type: 'faculty' | 'unit' | 'user'; target_id: number; label: string; hidden: boolean; sort_order: number }
 export interface DAnn { id: number; memo_id: number; origin_route_id: number; author_id: number; page_number: number; tool: string; geometry: unknown; style: unknown; classification: Cls; visibility_scope: 'chain' | 'private'; z_index: number }
 export interface DNote { id: number; memo_id: number; origin_route_id: number; author_id: number; page_number: number; x: number; y: number; body: string; color: string; classification: Cls; visibility_scope: 'chain' | 'private'; requires_action: boolean; assigned_to: number | null; status: 'open' | 'resolved' }
 export interface DReply { id: number; note_id: number; origin_route_id: number; author_id: number; body: string; created_at: string }
@@ -17,8 +19,8 @@ export interface DAttachment { id: number; memo_id: number; name: string; mime: 
 export interface DRule { route_id: number; target_type: 'sticky_note' | 'annotation' | 'minute'; target_id: number; effect: 'include' | 'exclude' }
 export interface DB {
   seq: Record<string, number>;
-  faculties: { id: number; name: string; code: string }[]; departments: { id: number; faculty_id: number; name: string; code: string }[]; units: { id: number; department_id: number; name: string; code: string }[];
-  users: DUser[]; memos: DMemo[]; docs: DDoc[]; routes: DRoute[]; recipients: DRecipient[]; annotations: DAnn[]; notes: DNote[]; replies: DReply[]; minutes: DMinute[]; minuteReplies: DMinuteReply[]; attachments: DAttachment[]; rules: DRule[];
+  faculties: { id: number; name: string; code: string; account_user_id?: number | null }[]; departments: { id: number; faculty_id: number; name: string; code: string; account_user_id?: number | null }[]; units: { id: number; department_id: number; name: string; code: string; head_user_id?: number | null; account_user_id?: number | null }[];
+  users: DUser[]; memos: DMemo[]; docs: DDoc[]; routes: DRoute[]; recipients: DRecipient[]; annotations: DAnn[]; notes: DNote[]; replies: DReply[]; minutes: DMinute[]; minuteReplies: DMinuteReply[]; attachments: DAttachment[]; rules: DRule[]; distributionTargets: DDistributionTarget[];
 }
 
 const KEY = 'ui_memo_mock_db_v3';
@@ -38,18 +40,18 @@ function seed(): DB {
     ],
     units: [
       { id: 1, department_id: 2, name: 'Registry', code: 'REG' }, 
-      { id: 2, department_id: 1, name: 'ICT Unit', code: 'ICT' },
+      { id: 2, department_id: 1, name: 'ICT Unit', code: 'ICT', head_user_id: 4 },
       { id: 3, department_id: 2, name: 'Office of the Vice-Chancellor', code: 'VC' }
     ],
     users: [
       u(1, 'SA001', 'System Super Admin', 'super_admin', null),
       u(2, 'VC001', 'Vice-Chancellor', 'staff', 3, { is_executive: true, can_send_global_broadcast: true }),
       u(3, 'DVC01', 'Deputy Vice-Chancellor (Admin)', 'staff', 3, { is_executive: true }),
-      u(4, 'HD001', 'ICT Unit Head', 'unit_head', 2),
-      u(5, 'ST001', 'Ada Okafor', 'staff', 2),
-      u(6, 'ST002', 'Tunde Bello', 'staff', 2),
+      u(4, 'HD001', 'ICT Unit Head', 'unit_head', 2, { title: 'Mr', designation: 'Head of ICT Unit' }),
+      u(5, 'ST001', 'Ada Okafor', 'staff', 2, { title: 'Mrs', designation: 'Systems Analyst' }),
+      u(6, 'ST002', 'Tunde Bello', 'staff', 2, { title: 'Mr', designation: 'Network Administrator' }),
     ],
-    memos: [], docs: [], routes: [], recipients: [], annotations: [], notes: [], replies: [], minutes: [], minuteReplies: [], attachments: [], rules: [],
+    memos: [], docs: [], routes: [], recipients: [], annotations: [], notes: [], replies: [], minutes: [], minuteReplies: [], attachments: [], rules: [], distributionTargets: [],
   };
   const now = new Date().toISOString();
   const mk = (subject: string, by: number, to: number[], body: string[]) => {
@@ -83,6 +85,14 @@ function ensureFiles(d: DB) {
   if (!d.minutes) d.minutes = [];
   if (!d.minuteReplies) d.minuteReplies = [];
   if (!d.attachments) d.attachments = [];
+  if (!d.distributionTargets) d.distributionTargets = [];
+  const seedDesignations: Record<number, string> = { 4: 'Head of ICT Unit', 5: 'Systems Analyst', 6: 'Network Administrator' };
+  for (const user of d.users) {
+    if (user.designation === undefined) user.designation = seedDesignations[user.id] ?? null;
+  }
+  for (const recipient of d.recipients) {
+    if (recipient.is_hidden_recipient === undefined) recipient.is_hidden_recipient = false;
+  }
   
   for (const doc of d.docs) {
     if (!doc.file_key || files.has(doc.file_key)) continue;

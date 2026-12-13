@@ -72,6 +72,7 @@ export default function MemoPage() {
       office_line: t.office_line || '',
       from_name: t.from_name || '',
       from_staff_no: t.from_staff_no || '',
+      from_type: t.from_type === 'designation' ? 'designation' : 'name',
       to: t.to || '',
       thru: t.thru || [],
       cc: t.cc || [],
@@ -231,7 +232,7 @@ export default function MemoPage() {
       <Toolbar />
       <div className="flex min-h-0 flex-1" data-memo-ref={data.memo.ref_no} data-memo-timestamp={new Date().toLocaleString()}>
         {isTemplate && templatePreview ? (
-          <TemplateStage template={templatePreview} refNo={data.memo.ref_no} viewerUnitName={me.unit_name} />
+          <TemplateStage template={templatePreview} refNo={data.memo.ref_no} viewerUnitName={me.unit_name} distribution={data.distribution} ccRecipients={data.cc_recipients} />
         ) : (
           <DocumentStage doc={doc} refNo={data.memo.ref_no} />
         )}

@@ -104,12 +104,20 @@ class AuthController extends Controller
         $unit = $u->unit;
         $dept = $unit?->department;
         $faculty = $dept?->faculty;
+        $headedUnit = $u->role === 'unit_head' ? $u->headedUnit() : null;
 
         return [
             'id' => $u->id,
             'name' => $u->name,
             'email' => $u->email,
             'role' => $u->role,
+            'title' => $u->title,
+            'position' => $u->position,
+            'designation' => $u->designation,
+            'display_title' => $this->displayTitle($u, $unit, $headedUnit),
+            'is_org_account' => $u->isOrgAccount(),
+            'account_scope_type' => $u->account_scope_type,
+            'account_scope_id' => $u->account_scope_id,
             'unit_id' => $u->unit_id,
             'is_executive' => (bool)$u->is_executive,
             'can_send_global_broadcast' => (bool)$u->can_send_global_broadcast,
@@ -118,7 +126,31 @@ class AuthController extends Controller
             'department_id' => $dept?->id,
             'department_name' => $dept?->name,
             'faculty_name' => $faculty?->name,
+            'head_unit_id' => $headedUnit?->id,
+            'head_unit_name' => $headedUnit?->name,
             'must_change_password' => (bool) $u->must_change_password,
         ];
+    }
+
+    private function displayTitle(User $u, $unit, $headedUnit): string
+    {
+        if ($u->isOrgAccount()) {
+            return match ($u->account_scope_type) {
+                'faculty' => 'Faculty Account',
+                'department' => 'Department Account',
+                default => $unit?->name ? "Unit Account · {$unit->name}" : 'Unit Account',
+            };
+        }
+
+        if ($u->role === 'unit_head') {
+            return $headedUnit?->name ? "Unit Head · {$headedUnit->name}" : 'Unit Head';
+        }
+
+        return match ($u->role) {
+            'super_admin' => 'Super Administrator',
+            'admin' => 'Administrator',
+            'principal_officer' => 'Principal Officer',
+            default => $u->designation ?: ($u->position ?: ($u->title ?: 'Staff')),
+        };
     }
 }

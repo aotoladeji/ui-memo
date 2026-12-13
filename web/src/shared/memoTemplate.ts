@@ -56,8 +56,9 @@ export interface MemoTemplate {
   department_id: number | null;
   department_name: string;      // preset from the sender's department
   office_line: string;          // optional, e.g. "Office of the Assistant Director"
-  from_name: string;            // preset from the sender's account
+  from_name: string;            // rendered individual name or designation; sourced from the principal account
   from_staff_no: string;
+  from_type?: 'name' | 'designation'; // choose printed FROM: individual name or official designation
   to: string;
   thru: string[];               // array of thru recipients, each on separate line
   cc: string[];                 // carbon copy recipients, displayed on bottom left

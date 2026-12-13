@@ -25,7 +25,8 @@ A comprehensive digital memo management system for the University of Ibadan, fea
 ### User Roles
 - **Super Admin** - Full system access and user management
 - **Admin** - Department/unit management
-- **Unit Head** - Unit-level administration
+- **Unit Head** - Unit memo routing, unit-head assignment, and on-behalf drafting (no people-management access)
+- **Organization Account** - Persistent faculty/department/unit login that survives unit-head changes, with administrative access limited to that organization
 - **Principal Officer** - On-behalf drafting, approval and send authorization
 - **Staff** - Create and manage memos
 

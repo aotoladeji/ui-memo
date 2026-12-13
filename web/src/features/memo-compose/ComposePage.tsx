@@ -18,7 +18,9 @@ export default function ComposePage() {
   useDocumentTitle('New memo');
   const nav = useNavigate(); const me = useAuth((s) => s.me)!; const location = useLocation();
   const draftingRequestId = Number(new URLSearchParams(location.search).get('drafting_request_id')) || null;
-  const canTemplate = !!draftingRequestId || !!(me.department_id || me.unit_id);
+  // Organization logins (faculty/department) have no personal unit, but must still
+  // be able to prepare template memos and choose the signing unit.
+  const canTemplate = !!draftingRequestId || !!(me.department_id || me.unit_id || me.is_org_account);
   const [mode, setMode] = useState<Mode>('template');
   const [routing, setRouting] = useState<'internal_unit' | 'peer' | 'global'>('peer'); 
   const [priority, setPriority] = useState('normal');
@@ -32,6 +34,7 @@ export default function ComposePage() {
     body: '',
     from_name: me.name,
     from_staff_no: me.staff_no || '',
+    from_type: 'name',
     signature_name: me.name,
     signature_title: '',
     signature_unit: me.unit_name || '',
@@ -81,6 +84,7 @@ export default function ComposePage() {
     office_line: f.office_line,
     from_name: f.from_name, 
     from_staff_no: f.from_staff_no, 
+    from_type: f.from_type,
     to: f.to, 
     thru: f.thru,
     cc: f.cc,
@@ -113,6 +117,7 @@ export default function ComposePage() {
             body: f.body,
             from_name: f.from_name,
             from_staff_no: f.from_staff_no,
+            from_type: f.from_type,
             signature_name: f.signature_name,
             signature_title: '',
             signature_unit: f.signature_unit,

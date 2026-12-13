@@ -141,6 +141,68 @@ export function TrackingTimeline({ tracking }: { tracking: TrackingStatus }) {
           </div>
         )}
       </div>
+
+      {tracking.cc_recipients.length > 0 && (
+        <div>
+          <h3 className="mb-3 text-sm font-bold">CC recipients</h3>
+          <div className="space-y-2">
+            {tracking.cc_recipients.map((recipient) => (
+              <div key={recipient.user.id} className="flex items-start gap-3 rounded-lg border border-surface-line bg-surface p-3">
+                <UserIcon size={20} className="flex-shrink-0 text-ink-soft" />
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-sm">{recipient.user.name}</p>
+                  <div className="mt-1 space-y-0.5 text-xs">
+                    {recipient.delivered_at ? (
+                      <>
+                        <p className="text-ink-soft">Delivered: {new Date(recipient.delivered_at).toLocaleString()}</p>
+                        {recipient.read_at && <p className="text-green-700 font-medium">✓ Read: {new Date(recipient.read_at).toLocaleString()}</p>}
+                      </>
+                    ) : (
+                      <p className="text-ink-soft">{tracking.memo.has_thru_chain ? 'Will be delivered when THRU chain completes' : 'Pending delivery'}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {(tracking.distribution.length > 0 || tracking.distribution_recipients.length > 0) && (
+        <div>
+          <h3 className="mb-3 text-sm font-bold">Distribution</h3>
+          {tracking.distribution.length > 0 && (
+            <p className="mb-2 text-xs text-ink-soft">
+              Printed on the memo: {tracking.distribution.map((target) => target.label).join(', ')}
+            </p>
+          )}
+          {tracking.distribution_recipients.length > 0 && (
+            <div className="space-y-2">
+              {tracking.distribution_recipients.map((recipient) => (
+                <div key={recipient.user.id} className="flex items-start gap-3 rounded-lg border border-surface-line bg-surface p-3">
+                  <UserIcon size={20} className="flex-shrink-0 text-ink-soft" />
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-sm">
+                      {recipient.user.name}
+                      {recipient.hidden && <span className="ml-2 rounded bg-ink px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">Hidden</span>}
+                    </p>
+                    <div className="mt-1 space-y-0.5 text-xs">
+                      {recipient.delivered_at ? (
+                        <>
+                          <p className="text-ink-soft">Delivered: {new Date(recipient.delivered_at).toLocaleString()}</p>
+                          {recipient.read_at && <p className="text-green-700 font-medium">✓ Read: {new Date(recipient.read_at).toLocaleString()}</p>}
+                        </>
+                      ) : (
+                        <p className="text-ink-soft">{tracking.memo.has_thru_chain ? 'Will be delivered when THRU chain completes' : 'Pending delivery'}</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

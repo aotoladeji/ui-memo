@@ -2,7 +2,7 @@
 
 namespace App\Actions;
 
-use App\Models\{AuditLog, Memo, MemoContribution, MemoDraftingRequest, MemoRecipient, MemoRoute, MemoSendOutbox, User};
+use App\Models\{AuditLog, Faculty, Memo, MemoContribution, MemoDistributionTarget, MemoDraftingRequest, MemoRecipient, MemoRoute, MemoSendOutbox, Unit, User};
 use App\Services\{RoutingGuard, SendOutboxProcessor};
 use Illuminate\Support\Facades\DB;
 
@@ -13,18 +13,43 @@ class SendMemo
         private SendOutboxProcessor $outbox,
     ) {}
 
-    public function handle(User $u, Memo $memo, array $recipientIds = [], array $thruUserIds = [], array $editorIds = []): Memo
-    {
+    /**
+     * @param array<int,int> $distribution each entry: ['target_type' => faculty|unit|user, 'target_id' => int, 'hidden' => bool]
+     */
+    public function handle(
+        User $u,
+        Memo $memo,
+        array $recipientIds = [],
+        array $thruUserIds = [],
+        array $editorIds = [],
+        array $recipientUnitIds = [],
+        array $ccUserIds = [],
+        array $distribution = [],
+    ): Memo {
         $recipientIds = array_values(array_unique(array_map('intval', $recipientIds)));
+        $recipientUnitIds = array_values(array_unique(array_map('intval', $recipientUnitIds)));
         $thruUserIds = array_values(array_unique(array_map('intval', $thruUserIds)));
         $editorIds = array_values(array_unique(array_map('intval', $editorIds)));
+        $ccUserIds = array_values(array_unique(array_map('intval', $ccUserIds)));
+
+        $distribution = collect($distribution)
+            ->map(fn ($target) => [
+                'target_type' => (string) ($target['target_type'] ?? ''),
+                'target_id' => (int) ($target['target_id'] ?? 0),
+                'hidden' => (bool) ($target['hidden'] ?? false),
+            ])
+            ->filter(fn ($target) => $target['target_id'] > 0)
+            ->unique(fn ($target) => $target['target_type'] . ':' . $target['target_id'])
+            ->values()
+            ->all();
+
         abort_if(
             array_intersect($recipientIds, $thruUserIds),
             422,
             'A person cannot be both an approval-chain recipient and a final recipient.'
         );
 
-        $outboxRow = DB::transaction(function () use ($memo, $u, $recipientIds, $thruUserIds, $editorIds) {
+        $outboxRow = DB::transaction(function () use ($memo, $u, $recipientIds, $recipientUnitIds, $thruUserIds, $editorIds, $ccUserIds, $distribution) {
             $locked = Memo::whereKey($memo->id)->lockForUpdate()->firstOrFail();
 
             $isPrincipal = $locked->created_by === $u->id;
@@ -40,6 +65,101 @@ class SendMemo
                 );
             }
             abort_if($locked->status !== 'draft', 409, 'This memo has already been sent.');
+
+            $hasDistribution = ! empty($distribution);
+            $hasCc = ! empty($ccUserIds);
+            if ($hasDistribution || $hasCc) {
+                abort_unless(
+                    $locked->document()->where('kind', 'template')->exists(),
+                    422,
+                    'Distribution and CC recipients are only available on template memos.'
+                );
+                abort_unless(
+                    $locked->routing_type === 'peer',
+                    422,
+                    'Distribution and CC recipients are only available when sending to specific recipients.'
+                );
+            }
+
+            // A memo can be addressed to whole units. Delivery still uses active members;
+            // the unit receives/manages it without the sender choosing individual staff.
+            if ($recipientUnitIds) {
+                $validUnitCount = Unit::whereIn('id', $recipientUnitIds)->count();
+                abort_if($validUnitCount !== count($recipientUnitIds), 422, 'Unknown or inactive unit.');
+
+                $unitMemberIds = User::whereIn('unit_id', $recipientUnitIds)
+                    ->where('is_active', true)
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+                $recipientIds = array_values(array_unique(array_merge($recipientIds, $unitMemberIds)));
+            }
+
+            $recipientIds = array_values(array_diff($recipientIds, [$u->id]));
+            $ccUserIds = array_values(array_diff($ccUserIds, [$u->id], $thruUserIds, $recipientIds));
+
+            abort_if(array_intersect($recipientIds, $thruUserIds), 422, 'A person cannot be both an approval-chain recipient and a final recipient.');
+            abort_if(array_intersect($ccUserIds, $thruUserIds), 422, 'A person cannot be both an approval-chain recipient and a CC recipient.');
+
+            if ($ccUserIds) {
+                $validCcCount = User::whereIn('id', $ccUserIds)->where('is_active', true)->count();
+                abort_if($validCcCount !== count($ccUserIds), 422, 'Unknown or inactive CC recipient.');
+            }
+
+            // Resolve distribution targets to active members and a printed label snapshot.
+            $distributionRows = [];
+            $distributionMembers = []; // user_id => hidden (visible membership wins)
+            $sort = 0;
+            foreach ($distribution as $target) {
+                abort_unless(
+                    in_array($target['target_type'], ['faculty', 'unit', 'user'], true),
+                    422,
+                    'Unknown distribution target.'
+                );
+
+                if ($target['target_type'] === 'faculty') {
+                    $faculty = Faculty::findOrFail($target['target_id']);
+                    $memberIds = User::where('is_active', true)
+                        ->whereHas('unit.department', fn ($query) => $query->where('faculty_id', $faculty->id))
+                        ->pluck('id')
+                        ->map(fn ($id) => (int) $id)
+                        ->all();
+                    $label = $faculty->name;
+                } elseif ($target['target_type'] === 'unit') {
+                    $unit = Unit::findOrFail($target['target_id']);
+                    $memberIds = User::where('unit_id', $unit->id)
+                        ->where('is_active', true)
+                        ->pluck('id')
+                        ->map(fn ($id) => (int) $id)
+                        ->all();
+                    $label = $unit->name;
+                } else {
+                    $person = User::where('id', $target['target_id'])->where('is_active', true)->firstOrFail();
+                    $memberIds = [(int) $person->id];
+                    $label = $person->name;
+                }
+
+                $distributionRows[] = [
+                    'memo_id' => $locked->id,
+                    'target_type' => $target['target_type'],
+                    'target_id' => $target['target_id'],
+                    'label' => $label,
+                    'hidden' => $target['hidden'],
+                    'sort_order' => $sort++,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ];
+
+                foreach ($memberIds as $memberId) {
+                    if (in_array($memberId, $thruUserIds, true) || in_array($memberId, $recipientIds, true) || in_array($memberId, $ccUserIds, true) || $memberId === $u->id) {
+                        continue;
+                    }
+                    $distributionMembers[$memberId] = array_key_exists($memberId, $distributionMembers)
+                        ? ($distributionMembers[$memberId] && $target['hidden'])
+                        : $target['hidden'];
+                }
+            }
+
             if ($editorIds) {
                 abort_if($locked->document?->kind !== 'template', 422, 'Only template memos can be sent for editing.');
                 abort_if($locked->routing_type === 'global' || array_diff($editorIds, $recipientIds), 422, 'Editors must be selected final recipients.');
@@ -52,15 +172,21 @@ class SendMemo
                 abort_if($editors->count() !== count($editorIds), 422, 'Editors must be active eligible recipients.');
             }
 
-            if ($locked->routing_type === 'peer' && empty($recipientIds)) {
-                abort(422, 'Choose at least one recipient.');
+            $finalUserIds = array_values(array_unique(array_merge(
+                $recipientIds,
+                $ccUserIds,
+                array_map('intval', array_keys($distributionMembers)),
+            )));
+
+            if ($locked->routing_type === 'peer' && empty($finalUserIds)) {
+                abort(422, 'Choose at least one recipient, CC, or distribution target.');
             }
 
             $routingUser = $u;
             if (! $isPrincipal) {
                 $routingUser = User::findOrFail($locked->created_by);
             }
-            $this->guard->assertCanSend($routingUser, $locked->routing_type, $recipientIds);
+            $this->guard->assertCanSend($routingUser, $locked->routing_type, $finalUserIds);
 
             $route = MemoRoute::where(['memo_id' => $locked->id, 'kind' => 'origin'])->firstOrFail();
             foreach ($editorIds as $editorId) {
@@ -75,11 +201,16 @@ class SendMemo
             }
 
             // If THRU chain is provided, set it on the memo
-            if (!empty($thruUserIds)) {
+            if (! empty($thruUserIds)) {
                 $locked->update([
                     'thru_chain' => $thruUserIds,
                     'current_thru_index' => 0,
                 ]);
+            }
+
+            MemoDistributionTarget::where('memo_id', $locked->id)->delete();
+            if ($distributionRows) {
+                MemoDistributionTarget::insert($distributionRows);
             }
 
             $updated = Memo::where('id', $locked->id)
@@ -89,7 +220,7 @@ class SendMemo
             abort_if($updated !== 1, 409, 'This memo has already been sent.');
 
             // Create THRU recipients if chain exists
-            if (!empty($thruUserIds)) {
+            if (! empty($thruUserIds)) {
                 $now = now();
                 foreach ($thruUserIds as $index => $userId) {
                     MemoRecipient::create([
@@ -106,9 +237,24 @@ class SendMemo
                 }
             }
 
+            $typedDistribution = collect($distributionMembers)
+                ->map(fn (bool $hidden, int $userId) => ['user_id' => $userId, 'hidden' => $hidden])
+                ->values()
+                ->all();
+
             AuditLog::record($locked, $u, 'memo.sent', [
                 'type' => $locked->routing_type,
                 'count' => count($recipientIds),
+                'recipient_unit_ids' => $recipientUnitIds,
+                'recipient_unit_count' => count($recipientUnitIds),
+                'cc_count' => count($ccUserIds),
+                'distribution_count' => count($distributionMembers),
+                'distribution_targets' => collect($distributionRows)->map(fn ($row) => [
+                    'type' => $row['target_type'],
+                    'id' => $row['target_id'],
+                    'hidden' => $row['hidden'],
+                ])->all(),
+                'hidden_distribution_count' => collect($distributionMembers)->filter()->count(),
                 'thru_count' => count($thruUserIds),
                 'editor_ids' => $editorIds,
                 'drafted_by_id' => $locked->drafted_by_id,
@@ -122,6 +268,10 @@ class SendMemo
                 'sender_id' => $routingUser->id,
                 'routing_type' => $locked->routing_type,
                 'recipient_ids' => $recipientIds,
+                'payload' => [
+                    'cc' => $ccUserIds,
+                    'distribution' => $typedDistribution,
+                ],
                 'status' => 'pending',
             ]);
         });

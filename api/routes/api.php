@@ -1,7 +1,7 @@
 <?php
 
-use App\Http\Controllers\Api\V1\{AnnotationController, AuthController, DocumentController, ForwardController, MemoController, MemoContributionController, MemoDraftingController, MemoTrackingController, MinuteController, NoteController, UnitDirectoryController, UserDirectoryController};
-use App\Http\Controllers\Api\V1\Admin\{OrgController, UserAdminController};
+use App\Http\Controllers\Api\V1\{AnnotationController, AuthController, DocumentController, FacultyDirectoryController, ForwardController, MemoController, MemoContributionController, MemoDraftingController, MemoTrackingController, MinuteController, NoteController, UnitDirectoryController, UserDirectoryController};
+use App\Http\Controllers\Api\V1\Admin\{OrgAccountController, OrgController, UserAdminController};
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -15,6 +15,7 @@ Route::prefix('v1')->group(function () {
         Route::post('auth/change-password', [AuthController::class, 'changePassword']);
         Route::get('users/search', [UserDirectoryController::class, 'index']);
         Route::get('units', [UnitDirectoryController::class, 'index']);
+        Route::get('faculties', [FacultyDirectoryController::class, 'index']);
 
         // Memos
         Route::get('memos', [MemoController::class, 'index']);
@@ -78,23 +79,32 @@ Route::prefix('v1')->group(function () {
 
         // Administration
         Route::prefix('admin')->group(function () {
-            Route::middleware('role:super_admin,admin')->group(function () {
+            // Organization accounts may read the tree and manage their own units/people;
+            // only SuperAdmin and scoped Admins may create departments or org logins.
+            Route::middleware('role:super_admin,admin,org_account')->group(function () {
                 Route::get('org', [OrgController::class, 'tree']);
+                Route::post('units', [OrgController::class, 'storeUnit']);
+                Route::patch('units/{unit}', [OrgController::class, 'updateUnit']);
+                Route::delete('units/{unit}', [OrgController::class, 'destroyUnit']);
+            });
+            Route::middleware('role:super_admin,admin')->group(function () {
                 Route::post('departments', [OrgController::class, 'storeDepartment']);
                 Route::patch('departments/{department}', [OrgController::class, 'updateDepartment']);
                 Route::delete('departments/{department}', [OrgController::class, 'destroyDepartment']);
                 Route::post('departments/{department}/logo', [OrgController::class, 'uploadLogo']);
                 Route::get('departments/{department}/template', [OrgController::class, 'getTemplate']);
                 Route::put('departments/{department}/template', [OrgController::class, 'updateTemplate']);
-                Route::post('units', [OrgController::class, 'storeUnit']);
-                Route::patch('units/{unit}', [OrgController::class, 'updateUnit']);
-                Route::delete('units/{unit}', [OrgController::class, 'destroyUnit']);
             });
-            Route::middleware('role:super_admin,admin,unit_head')->group(function () {
+            Route::middleware('role:super_admin,admin,org_account')->group(function () {
                 Route::get('users', [UserAdminController::class, 'index']);
                 Route::post('users', [UserAdminController::class, 'store']);
                 Route::patch('users/{user}', [UserAdminController::class, 'update']);
                 Route::delete('users/{user}', [UserAdminController::class, 'destroy']);
+            });
+            Route::middleware('role:super_admin,admin')->group(function () {
+                Route::post('org-accounts', [OrgAccountController::class, 'store']);
+                Route::patch('org-accounts/{user}', [OrgAccountController::class, 'update']);
+                Route::delete('org-accounts/{user}', [OrgAccountController::class, 'destroy']);
             });
             Route::middleware('role:super_admin')->group(function () {
                 Route::post('faculties', [OrgController::class, 'storeFaculty']);

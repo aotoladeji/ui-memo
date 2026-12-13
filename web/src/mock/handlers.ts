@@ -1,4 +1,4 @@
-import { DB, DRoute, DUser, files, getDb, nextId, persist } from './db';
+import { DB, DMemo, DRoute, DUser, files, getDb, nextId, persist } from './db';
 import { viewAt } from './visibility';
 
 export class HttpError extends Error {
@@ -11,18 +11,35 @@ const created = (data: unknown): Out => ({ status: 201, data });
 const noContent = (): Out => ({ status: 204, data: undefined });
 
 const need = (c: Ctx): DUser => { if (!c.me) throw new HttpError(401, 'Unauthenticated.'); return c.me; };
-const lite = (u: DUser) => ({ id: u.id, name: u.name, unit_id: u.unit_id });
 const shape = (u: DUser, db: DB) => {
   const unit = u.unit_id ? db.units.find((x) => x.id === u.unit_id) : null;
   const department = unit ? db.departments.find((d) => d.id === unit.department_id) : null;
   const faculty = department ? db.faculties.find((f) => f.id === department.faculty_id) : null;
-  
+  const headedUnit = u.role === 'unit_head' ? db.units.find((x) => x.head_user_id === u.id) ?? null : null;
+  const isOrgAccount = u.role === 'org_account';
+  const displayTitle = isOrgAccount
+    ? u.account_scope_type === 'faculty' ? 'Faculty Account'
+      : u.account_scope_type === 'department' ? 'Department Account'
+      : unit?.name ? `Unit Account · ${unit.name}` : 'Unit Account'
+    : u.role === 'unit_head'
+      ? (headedUnit?.name ? `Unit Head · ${headedUnit.name}` : 'Unit Head')
+      : u.role === 'super_admin' ? 'Super Administrator'
+      : u.role === 'admin' ? 'Administrator'
+      : u.role === 'principal_officer' ? 'Principal Officer'
+      : u.designation || u.position || u.title || 'Staff';
+
   return {
     id: u.id, 
     name: u.name, 
     email: u.email, 
     role: u.role, 
-     
+    title: u.title ?? null,
+    position: u.position ?? null,
+    designation: u.designation ?? null,
+    display_title: displayTitle,
+    is_org_account: isOrgAccount,
+    account_scope_type: u.account_scope_type ?? null,
+    account_scope_id: u.account_scope_id ?? null,
     unit_id: u.unit_id,
     is_executive: u.is_executive, 
     can_send_global_broadcast: u.can_send_global_broadcast,
@@ -30,7 +47,10 @@ const shape = (u: DUser, db: DB) => {
     unit_name: unit?.name || null,
     department_id: department?.id || null,
     department_name: department?.name || null,
-    faculty_name: faculty?.name || null
+    faculty_name: faculty?.name || null,
+    head_unit_id: headedUnit?.id ?? null,
+    head_unit_name: headedUnit?.name ?? null,
+    must_change_password: !!u.must_change_password,
   };
 };
 const val = (c: Ctx, f: Record<string, string>) => { const errors: Record<string, string[]> = {}; for (const [k, m] of Object.entries(f)) if (c.body?.[k] === undefined || c.body[k] === '' || c.body[k] === null) errors[k] = [m]; if (Object.keys(errors).length) throw new HttpError(422, 'Validation failed.', errors); };
@@ -52,9 +72,37 @@ function assertCanSend(c: Ctx, type: string, ids: number[]) {
   if (type === 'peer' && ids.some((id) => !c.db.users.find((u) => u.id === id && u.is_active))) throw new HttpError(422, 'Unknown or inactive recipient.');
 }
 
+const canSeeHidden = (memo: DMemo, me: DUser) => memo.created_by === me.id || me.role === 'super_admin';
+
+function distributionFor(db: DB, memoId: number, me: DUser) {
+  const seeHidden = canSeeHidden(db.memos.find((m) => m.id === memoId)!, me);
+  return (db.distributionTargets ?? [])
+    .filter((target) => target.memo_id === memoId && (seeHidden || !target.hidden))
+    .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+    .map((target) => ({ type: target.target_type, id: target.target_id, label: target.label, hidden: target.hidden }));
+}
+
+function ccRecipientsFor(db: DB, memoId: number) {
+  return db.recipients
+    .filter((recipient) => recipient.memo_id === memoId && recipient.recipient_type === 'cc')
+    .filter((recipient, index, rows) => rows.findIndex((row) => row.user_id === recipient.user_id) === index)
+    .map((recipient) => {
+      const user = db.users.find((u) => u.id === recipient.user_id);
+      return { id: recipient.user_id, name: user?.name ?? null, staff_no: user?.staff_no ?? null };
+    });
+}
+
 function memoShow(c: Ctx) {
   const me = need(c); const id = Number(c.params.id); const db = c.db;
-  const memo = db.memos.find((m) => m.id === id); const route = viewerRoute(c, id, routeIdOf(c));
+  const memo = db.memos.find((m) => m.id === id);
+  let route: DRoute;
+  try {
+    route = viewerRoute(c, id, routeIdOf(c));
+  } catch (error) {
+    if (me.role !== 'super_admin') throw error;
+    route = db.routes.find((r) => r.memo_id === id && r.kind === 'origin')!;
+    if (!route) throw error;
+  }
   const sentOnly = c.query.view === 'sent';
   const v = sentOnly
     ? { notes: [], annotations: [], replies: [], minutes: [], minuteReplies: [] }
@@ -77,6 +125,8 @@ function memoShow(c: Ctx) {
     },
     annotations: v.annotations, notes: v.notes, replies: v.replies, minutes: v.minutes, minuteReplies: v.minuteReplies, authors,
     attachments: (db.attachments ?? []).filter((a) => a.memo_id === id),
+    distribution: distributionFor(db, id, me),
+    cc_recipients: ccRecipientsFor(db, id),
   });
 }
 
@@ -135,18 +185,62 @@ function on(method: string, path: string, h: H) {
   routes.push({ method, re, keys, h });
 }
 
+on('get', '/memos/:id/tracking', (c) => {
+  const me = need(c); const db = c.db; const id = Number(c.params.id);
+  const memo = db.memos.find((m) => m.id === id);
+  if (!memo) throw new HttpError(404, 'Not found.');
+  const isRecipient = db.recipients.some((r) => r.memo_id === id && r.user_id === me.id);
+  if (memo.created_by !== me.id && !isRecipient && me.role !== 'super_admin') throw new HttpError(403, 'You do not have access to this memo.');
+  const seeHidden = canSeeHidden(memo, me);
+  const rows = db.recipients.filter((r) => r.memo_id === id);
+  const shapeRecipient = (r: typeof rows[number]) => {
+    const user = db.users.find((u) => u.id === r.user_id);
+    return {
+      user: { id: r.user_id, name: user?.name ?? '', staff_no: user?.staff_no ?? '' },
+      delivered_at: r.delivered_at ?? null,
+      read_at: r.read_at,
+      status: r.read_at ? 'read' : r.delivered_at ? 'delivered' : 'pending',
+    };
+  };
+  const unique = (type: string) => rows.filter((r) => r.recipient_type === type).filter((r, index, list) => list.findIndex((row) => row.user_id === r.user_id) === index);
+  return ok({
+    memo: {
+      id: memo.id, ref_no: memo.ref_no, subject: memo.subject, sent_at: memo.sent_at,
+      has_thru_chain: false, current_thru_index: 0, thru_completed_at: null,
+    },
+    thru_chain: [],
+    to_recipients: unique('to').map(shapeRecipient),
+    cc_recipients: unique('cc').map(shapeRecipient),
+    distribution: distributionFor(db, id, me),
+    distribution_recipients: unique('distribution')
+      .filter((recipient) => seeHidden || !recipient.is_hidden_recipient)
+      .map((recipient) => ({ ...shapeRecipient(recipient), hidden: seeHidden && !!recipient.is_hidden_recipient })),
+  });
+});
+
 on('post', '/auth/login', (c) => {
   val(c, { email: 'Enter your email.', password: 'Enter your password.' });
   const identifier = String(c.body.email).toLowerCase();
   const u = c.db.users.find((x) => x.is_active && (x.email.toLowerCase() === identifier || x.staff_no.toLowerCase() === identifier));
   if (!u || u.password !== c.body.password) throw new HttpError(422, 'Email or password is incorrect.');
-  return ok({ token: `mock-${u.id}`, user: shape(u, c.db) });
+  return ok({ token: `mock-${u.id}`, user: shape(u, c.db), must_change_password: !!u.must_change_password });
 });
 on('get', '/auth/me', (c) => ok(shape(need(c), c.db)));
 on('post', '/auth/logout', () => noContent());
 on('get', '/users/search', (c) => {
   const me = need(c); const q = String(c.query.q ?? '').toLowerCase();
-  return ok(c.db.users.filter((u) => u.is_active && u.id !== me.id && u.role !== 'super_admin' && (u.name.toLowerCase().includes(q) || u.staff_no.toLowerCase().startsWith(q))).slice(0, 20).map(lite));
+  return ok(c.db.users
+    .filter((u) => u.is_active && u.id !== me.id && u.role !== 'super_admin'
+      && (u.name.toLowerCase().includes(q) || u.staff_no.toLowerCase().startsWith(q)
+        || (u.designation ?? '').toLowerCase().includes(q) || (u.position ?? '').toLowerCase().includes(q)))
+    .slice(0, 20)
+    .map((u) => {
+      const unit = u.unit_id ? c.db.units.find((x) => x.id === u.unit_id) : null;
+      return {
+        id: u.id, name: u.name, unit_id: u.unit_id, unit_name: unit?.name ?? null,
+        title: u.title ?? null, position: u.position ?? null, designation: u.designation ?? null,
+      };
+    }));
 });
 
 on('get', '/memos', (c) => {
@@ -366,15 +460,83 @@ on('post', '/memos/:id/send', (c) => {
   const me = need(c); const db = c.db; const id = Number(c.params.id);
   const memo = db.memos.find((m) => m.id === id);
   if (!memo || memo.created_by !== me.id || memo.status !== 'draft') throw new HttpError(403, 'Only the author can send a draft.');
-  const picked: number[] = (c.body?.recipient_ids ?? []).map(Number);
-  assertCanSend(c, memo.routing_type, picked);
+  const uniqueIds = (values: unknown) => [...new Set<number>((Array.isArray(values) ? values : []).map(Number).filter((value) => value > 0))];
+  const picked = uniqueIds(c.body?.recipient_ids);
+  const recipientUnitIds = uniqueIds(c.body?.recipient_unit_ids);
+  const ccIds = uniqueIds(c.body?.cc_user_ids);
+  const distribution = Array.isArray(c.body?.distribution) ? c.body.distribution : [];
+  const doc = db.docs.find((d) => d.memo_id === id);
+  const isTemplate = doc?.kind === 'template';
+  if ((ccIds.length || distribution.length) && (!isTemplate || memo.routing_type !== 'peer')) {
+    throw new HttpError(422, 'Distribution and CC recipients are only available on template memos sent to specific recipients.');
+  }
+
   let targets = picked;
   if (memo.routing_type === 'global') targets = db.users.filter((u) => u.is_active && u.id !== me.id).map((u) => u.id);
   if (memo.routing_type === 'internal_unit' && !picked.length) targets = db.users.filter((u) => u.is_active && u.id !== me.id && u.unit_id === me.unit_id).map((u) => u.id);
-  if (memo.routing_type === 'peer' && !picked.length) throw new HttpError(422, 'Choose at least one recipient.');
+  if (recipientUnitIds.length) {
+    targets = [...new Set([...targets, ...db.users.filter((u) => u.is_active && recipientUnitIds.includes(Number(u.unit_id))).map((u) => u.id)])];
+  }
+  targets = targets.filter((uid) => uid !== me.id);
+
+  const distributionRows: { target_type: 'faculty' | 'unit' | 'user'; target_id: number; label: string; hidden: boolean }[] = [];
+  const distributionMembers = new Map<number, boolean>();
+  for (const entry of distribution) {
+    const targetType = String(entry?.target_type ?? '');
+    const targetId = Number(entry?.target_id);
+    if (!targetId) continue;
+    let memberIds: number[] = [];
+    let label = '';
+    if (targetType === 'faculty') {
+      const faculty = db.faculties.find((f) => f.id === targetId);
+      if (!faculty) throw new HttpError(422, 'Unknown distribution target.');
+      label = faculty.name;
+      const departmentIds = db.departments.filter((d) => d.faculty_id === faculty.id).map((d) => d.id);
+      const unitIds = db.units.filter((u) => departmentIds.includes(u.department_id)).map((u) => u.id);
+      memberIds = db.users.filter((u) => u.is_active && u.unit_id && unitIds.includes(u.unit_id)).map((u) => u.id);
+    } else if (targetType === 'unit') {
+      const unit = db.units.find((u) => u.id === targetId);
+      if (!unit) throw new HttpError(422, 'Unknown distribution target.');
+      label = unit.name;
+      memberIds = db.users.filter((u) => u.is_active && u.unit_id === unit.id).map((u) => u.id);
+    } else if (targetType === 'user') {
+      const person = db.users.find((u) => u.id === targetId && u.is_active);
+      if (!person) throw new HttpError(422, 'Unknown distribution target.');
+      label = person.name;
+      memberIds = [person.id];
+    } else {
+      throw new HttpError(422, 'Unknown distribution target.');
+    }
+    distributionRows.push({ target_type: targetType as 'faculty' | 'unit' | 'user', target_id: targetId, label, hidden: !!entry.hidden });
+    for (const memberId of memberIds) {
+      if (memberId === me.id || targets.includes(memberId)) continue;
+      const previous = distributionMembers.get(memberId);
+      distributionMembers.set(memberId, previous === undefined ? !!entry.hidden : (previous && !!entry.hidden));
+    }
+  }
+
+  // CC never duplicates the TO audience or distribution members.
+  const forcedCc = ccIds.filter((uid) => uid !== me.id && !targets.includes(uid) && !distributionMembers.has(uid));
+  const distributionIds = [...distributionMembers.keys()].filter((uid) => !forcedCc.includes(uid));
+  const finalIds = [...targets, ...forcedCc, ...distributionIds];
+
+  if (memo.routing_type === 'peer' && !finalIds.length) throw new HttpError(422, 'Choose at least one recipient, CC, or distribution target.');
+  assertCanSend(c, memo.routing_type, finalIds);
+
   const route = db.routes.find((r) => r.memo_id === id && r.kind === 'origin')!;
-  for (const uid of targets) if (!db.recipients.some((r) => r.route_id === route.id && r.user_id === uid))
-    db.recipients.push({ id: nextId(db, 'recipients'), memo_id: id, route_id: route.id, user_id: uid, recipient_type: 'to', read_at: null, action_state: 'none' });
+  const add = (uid: number, type: 'to' | 'cc' | 'distribution', hidden = false) => {
+    if (db.recipients.some((r) => r.route_id === route.id && r.user_id === uid)) return;
+    db.recipients.push({ id: nextId(db, 'recipients'), memo_id: id, route_id: route.id, user_id: uid, recipient_type: type, is_hidden_recipient: hidden, delivered_at: new Date().toISOString(), read_at: null, action_state: 'none' });
+  };
+  for (const uid of targets) add(uid, 'to');
+  for (const uid of forcedCc) add(uid, 'cc');
+  for (const uid of distributionIds) add(uid, 'distribution', !!distributionMembers.get(uid));
+
+  db.distributionTargets = (db.distributionTargets ?? []).filter((target) => target.memo_id !== id);
+  distributionRows.forEach((row, index) => {
+    db.distributionTargets.push({ id: nextId(db, 'distributionTargets'), memo_id: id, ...row, sort_order: index });
+  });
+
   memo.status = 'sent'; memo.sent_at = new Date().toISOString(); persist(db);
   return ok({ status: 'sent' });
 });
@@ -475,12 +637,149 @@ on('post', '/minutes/:id/replies', (c) => {
 on('post', '/memos/:id/forward', (c) => forward(c, false));
 on('post', '/memos/:id/forward-preview', (c) => forward(c, true));
 
-const admin = (c: Ctx, only?: 'super_admin') => { const me = need(c); if (!(me.role === 'super_admin' || (!only && me.role === 'admin'))) throw new HttpError(403, 'Forbidden.'); return me; };
-on('get', '/admin/org', (c) => { admin(c); return ok(c.db.faculties.map((f) => ({ ...f, departments: c.db.departments.filter((d) => d.faculty_id === f.id).map((d) => ({ ...d, units: c.db.units.filter((u) => u.department_id === d.id) })) }))); });
+type OrgScope = { departmentIds: number[]; unitIds: number[] } | null;
+
+/** Mock admins are unscoped; organization logins only see their own branch. */
+function orgScope(me: DUser, db: DB): OrgScope {
+  if (me.role === 'super_admin' || me.role === 'admin') return null;
+  if (me.role !== 'org_account') return { departmentIds: [], unitIds: [] };
+
+  const id = Number(me.account_scope_id ?? 0);
+  if (me.account_scope_type === 'faculty') {
+    const departmentIds = db.departments.filter((d) => d.faculty_id === id).map((d) => d.id);
+    return { departmentIds, unitIds: db.units.filter((u) => departmentIds.includes(u.department_id)).map((u) => u.id) };
+  }
+  if (me.account_scope_type === 'department') {
+    return { departmentIds: [id], unitIds: db.units.filter((u) => u.department_id === id).map((u) => u.id) };
+  }
+  if (me.account_scope_type === 'unit') {
+    const unit = db.units.find((u) => u.id === id);
+    return { departmentIds: unit ? [unit.department_id] : [], unitIds: unit ? [unit.id] : [] };
+  }
+  return { departmentIds: [], unitIds: [] };
+}
+
+const admin = (c: Ctx, only?: 'super_admin') => {
+  const me = need(c);
+  if (me.role === 'super_admin') return me;
+  if (only) throw new HttpError(403, 'Forbidden.');
+  if (me.role === 'admin' || me.role === 'org_account') return me;
+  throw new HttpError(403, 'Forbidden.');
+};
+const orgAdmin = (c: Ctx) => {
+  const me = need(c);
+  if (me.role !== 'super_admin' && me.role !== 'admin') throw new HttpError(403, 'Only administrators may manage organization logins.');
+  return me;
+};
+const loginAccount = (accountUserId: number | null | undefined, db: DB) => {
+  const account = accountUserId ? db.users.find((u) => u.id === accountUserId && u.role === 'org_account') : null;
+  return account ? { id: account.id, name: account.name, staff_no: account.staff_no, email: account.email, is_active: account.is_active } : null;
+};
+const nextUserId = (db: DB) => {
+  db.seq.users ??= Math.max(0, ...db.users.map((u) => u.id));
+  return nextId(db, 'users');
+};
+const orgNode = (db: DB, type: string, id: number) =>
+  type === 'faculty' ? db.faculties.find((f) => f.id === id)
+  : type === 'department' ? db.departments.find((d) => d.id === id)
+  : type === 'unit' ? db.units.find((u) => u.id === id)
+  : undefined;
+
+on('get', '/admin/org', (c) => {
+  const me = admin(c); const s = orgScope(me, c.db);
+  return ok(c.db.faculties.map((f) => ({
+    ...f,
+    account: loginAccount(f.account_user_id, c.db),
+    departments: c.db.departments
+      .filter((d) => d.faculty_id === f.id && (!s || s.departmentIds.includes(d.id)))
+      .map((d) => ({
+        ...d,
+        account: loginAccount(d.account_user_id, c.db),
+        units: c.db.units
+          .filter((u) => u.department_id === d.id && (!s || s.unitIds.includes(u.id)))
+          .map((u) => ({ ...u, account: loginAccount(u.account_user_id, c.db) })),
+      })),
+  })));
+});
 on('get', '/units', (c) => { need(c); return ok([...c.db.units].sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name }) => ({ id, name }))); });
+on('get', '/faculties', (c) => { need(c); return ok([...c.db.faculties].sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name, code }) => ({ id, name, code }))); });
 on('get', '/admin/users', (c) => {
-  admin(c); const q = String(c.query.q ?? '').toLowerCase();
-  return ok({ data: c.db.users.filter((u) => !q || u.name.toLowerCase().includes(q) || u.staff_no.toLowerCase().startsWith(q)).map((u) => ({ ...shape(u, c.db), staff_no: u.staff_no, is_active: u.is_active, unit: c.db.units.find((x) => x.id === u.unit_id) ?? undefined })) });
+  const me = admin(c); const s = orgScope(me, c.db); const q = String(c.query.q ?? '').toLowerCase();
+  const rows = c.db.users
+    .filter((u) => u.is_active && u.role !== 'org_account')
+    .filter((u) => !s || (u.unit_id !== null && s.unitIds.includes(u.unit_id) && ['staff', 'unit_head', 'principal_officer'].includes(u.role)))
+    .filter((u) => !q || u.name.toLowerCase().includes(q) || u.staff_no.toLowerCase().startsWith(q))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const page = Math.max(1, Number(c.query.page ?? 1));
+  const perPage = Math.min(100, Math.max(1, Number(c.query.per_page ?? 20)));
+  const total = rows.length;
+  const start = (page - 1) * perPage;
+  return ok({
+    data: rows.slice(start, start + perPage).map((u) => ({ ...shape(u, c.db), is_active: u.is_active, unit: c.db.units.find((x) => x.id === u.unit_id) ?? undefined })),
+    current_page: page,
+    last_page: Math.max(1, Math.ceil(total / perPage)),
+    per_page: perPage,
+    total,
+    from: total ? start + 1 : 0,
+    to: Math.min(start + perPage, total),
+  });
+});
+on('post', '/admin/org-accounts', (c) => {
+  orgAdmin(c); const b = c.body ?? {};
+  const type = String(b.scope_type);
+  const id = Number(b.scope_id);
+  const org = orgNode(c.db, type, id);
+  if (!org) throw new HttpError(422, 'Choose a valid organization.');
+  if (c.db.users.some((u) => u.is_active && u.account_scope_type === type && u.account_scope_id === id)) {
+    throw new HttpError(422, 'This organization already has a login account.');
+  }
+  const password = String(b.password ?? '');
+  if (password.length < 10) throw new HttpError(422, 'The password must be at least 10 characters.');
+  const prefix = type === 'faculty' ? 'FAC' : type === 'department' ? 'DEPT' : 'UNIT';
+  let staffNo = String(b.staff_no || `${prefix}-${id}`);
+  let email = String(b.email || `${type}.${id}@ui.edu.ng`);
+  let suffix = 1;
+  while (c.db.users.some((u) => u.staff_no.toLowerCase() === staffNo.toLowerCase())) staffNo = `${prefix}-${id}-${++suffix}`;
+  while (c.db.users.some((u) => u.email.toLowerCase() === email.toLowerCase())) email = `${type}.${id}.${++suffix}@ui.edu.ng`;
+  const account: DUser = {
+    id: nextUserId(c.db),
+    staff_no: staffNo,
+    name: String(b.name || org.name),
+    email,
+    password,
+    role: 'org_account',
+    unit_id: type === 'unit' ? id : null,
+    is_executive: false,
+    can_send_global_broadcast: false,
+    is_active: true,
+    title: `${type[0].toUpperCase()}${type.slice(1)} Account`,
+    must_change_password: true,
+    account_scope_type: type as DUser['account_scope_type'],
+    account_scope_id: id,
+  };
+  c.db.users.push(account);
+  (org as { account_user_id?: number | null }).account_user_id = account.id;
+  persist(c.db);
+  return created({ account: shape(account, c.db), message: 'Organization login created.' });
+});
+on('patch', '/admin/org-accounts/:id', (c) => {
+  orgAdmin(c); const u = c.db.users.find((x) => x.id === Number(c.params.id) && x.role === 'org_account');
+  if (!u) throw new HttpError(404, 'Not found.');
+  const b = c.body ?? {};
+  if (b.staff_no !== undefined) u.staff_no = String(b.staff_no);
+  if (b.email !== undefined) u.email = String(b.email);
+  if (b.name !== undefined) u.name = String(b.name);
+  if (b.password) { u.password = String(b.password); u.must_change_password = true; }
+  if (b.is_active !== undefined) u.is_active = !!b.is_active;
+  persist(c.db);
+  return ok({ account: shape(u, c.db) });
+});
+on('delete', '/admin/org-accounts/:id', (c) => {
+  orgAdmin(c); const u = c.db.users.find((x) => x.id === Number(c.params.id) && x.role === 'org_account');
+  if (!u) throw new HttpError(404, 'Not found.');
+  u.is_active = false;
+  persist(c.db);
+  return noContent();
 });
 on('patch', '/admin/users/:id/permissions', (c) => {
   admin(c, 'super_admin'); const u = c.db.users.find((x) => x.id === Number(c.params.id));

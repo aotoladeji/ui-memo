@@ -65,10 +65,11 @@ export default function DraftingPage() {
   return (
     <div className="mx-auto max-w-5xl p-4 sm:p-6">
       <div className="mb-5">
-        <h1 className="text-xl font-bold">Drafting on my behalf</h1>
+        <h1 className="text-xl font-bold">{canAssign ? 'Drafting on my behalf' : 'Assigned to me'}</h1>
         <p className="mt-1 text-sm text-ink-soft">
-          Assign a person or secretary to prepare a memo or document. Review the draft, approve it, and separately authorise it to be sent.
-          Memo identity, FROM, staff number, signature and unit always remain yours.
+          {canAssign
+            ? 'Assign a person or secretary to prepare a memo or document. Review the draft, approve it, and separately authorise it to be sent. Memo identity, FROM, staff number, signature and unit always remain yours.'
+            : 'Prepare memo or document drafts assigned to you. Submit them for approval. Rendered identity, FROM, staff number, signature and unit always remain those of the unit head or principal officer, not yours.'}
         </p>
       </div>
 

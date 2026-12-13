@@ -280,6 +280,12 @@ To create an on-behalf memo, an assigned drafter calls `POST /api/v1/memos` with
 
 #### Response contracts
 
+### Recipients, units, FROM/THRU choices
+
+`POST /api/v1/memos/{id}/send` accepts `recipient_ids`, `recipient_unit_ids`, `thru_user_ids`, and `editor_ids`. `recipient_unit_ids` can name **any active unit**, not only the sender’s unit; it does not require choosing individual staff. Active members of each selected unit are delivered the memo. Individual recipients and whole units can be combined. The existing `internal_unit` routing remains restricted to the sender’s own unit; use `peer` routing for any other unit. Unit heads remain assigned, but People Management requires SuperAdmin/Admin rather than Unit Head.
+
+Template `FROM` can print either `from_type=name` (individual name) or `from_type=designation` (official `position` / `title`, falling back to individual name). `TO`, `THRU`, and `CC` accept individual names, designations, unit names, or other printed addressee text; staff autocomplete offers **Insert individual name** and **Insert designation** when available. `FROM`, `TO`, `THRU`, and `CC` are printed memo fields; `TO` does not by itself grant access—recipients are chosen when sending.
+
 Memo lists return `{data, meta, links}`. Each `data` row retains the existing memo fields and `unread`; `meta` contains `current_page`, `last_page`, `per_page`, `total`, `from`, and `to`. The default page size is 20 and the maximum is 100; values below 1 return 422. “Sent” contains authored non-draft memos.
 
 Opening a memo with `GET /api/v1/memos/:id?view=sent` is the Sent view: it returns what was sent, not downstream hierarchy comments, sticky notes, minutes, replies or annotations. `annotations`, `notes`, `replies`, `minutes`, `minuteReplies` are empty in Sent; attachments remain available. Items added by a recipient and forwarded back with permission are shown in the sender's Inbox view (`view=inbox` or no `view`), not in Sent. Existing memo documents and attachments are unchanged.

@@ -105,6 +105,49 @@ class TemplateMemoTest extends TestCase
         ], $doc['template']['signature']);
     }
 
+    public function test_from_can_render_individual_name_or_designation(): void
+    {
+        Sanctum::actingAs($this->author);
+        $this->author->position = 'Registrar';
+        $this->author->title = 'Senior Registration Officer';
+        $this->author->save();
+
+        $base = [
+            'kind' => 'template', 'subject' => 'Designation test', 'routing_type' => 'peer',
+            'template' => ['to' => 'Recipient', 'date' => '2026-12-11', 'body' => 'Body'],
+        ];
+
+        $nameId = $this->postJson('/api/v1/memos', $base)->assertCreated()->json('id');
+        $nameTemplate = \App\Models\Memo::findOrFail($nameId)->document->template_data;
+        $this->assertSame($this->author->name, $nameTemplate['from_name']);
+        $this->assertSame($this->author->staff_no, $nameTemplate['from_staff_no']);
+        $this->assertSame('name', $nameTemplate['from_type']);
+
+        $designationId = $this->postJson('/api/v1/memos', array_replace_recursive($base, ['template' => ['from_type' => 'designation']]))->assertCreated()->json('id');
+        $designationTemplate = \App\Models\Memo::findOrFail($designationId)->document->template_data;
+        $this->assertSame('Registrar', $designationTemplate['from_name']);
+        $this->assertSame('', $designationTemplate['from_staff_no']);
+        $this->assertSame('designation', $designationTemplate['from_type']);
+        $this->assertNotSame($this->author->name, $designationTemplate['from_name']);
+    }
+
+    public function test_from_designation_uses_the_real_designation_not_the_honorific_title(): void
+    {
+        Sanctum::actingAs($this->author);
+        $this->author->position = null;
+        $this->author->title = 'Mrs';
+        $this->author->designation = 'Systems Analyst';
+        $this->author->save();
+
+        $id = $this->postJson('/api/v1/memos', [
+            'kind' => 'template', 'subject' => 'Designation test', 'routing_type' => 'peer',
+            'template' => ['to' => 'Recipient', 'date' => '2026-12-11', 'body' => 'Body', 'from_type' => 'designation'],
+        ])->assertCreated()->json('id');
+
+        $template = \App\Models\Memo::findOrFail($id)->document->template_data;
+        $this->assertSame('Systems Analyst', $template['from_name']);
+    }
+
     public function test_rejects_template_for_accounts_with_no_unit(): void
     {
         Sanctum::actingAs($this->noUnitUser);

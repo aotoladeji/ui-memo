@@ -65,7 +65,7 @@ describe('memo filtering and contributions', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Recipient' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send memo' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/memos/1/send', {
-      recipient_ids: [2], thru_user_ids: [], editor_ids: [2],
+      recipient_ids: [2], thru_user_ids: [], editor_ids: [2], cc_user_ids: [], distribution: [],
     }));
   });
 

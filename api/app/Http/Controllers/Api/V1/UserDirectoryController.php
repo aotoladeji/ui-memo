@@ -13,7 +13,8 @@ class UserDirectoryController extends Controller
     {
         $s = trim((string) $r->query('q', ''));
         return User::where('is_active', 1)->where('id', '!=', $r->user()->id)
-            ->when($s, fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', "%$s%")->orWhere('staff_no', 'like', "$s%")))
-            ->orderBy('name')->limit(20)->get(['id', 'name', 'unit_id']);
+            ->when($s, fn ($q) => $q->where(fn ($w) => $w->where('name', 'like', "%$s%")->orWhere('staff_no', 'like', "$s%")
+                ->orWhere('title', 'like', "%$s%")->orWhere('position', 'like', "%$s%")->orWhere('designation', 'like', "%$s%")))
+            ->orderBy('name')->limit(20)->get(['id', 'name', 'unit_id', 'title', 'position', 'designation']);
     }
 }

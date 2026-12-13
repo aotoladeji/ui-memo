@@ -219,6 +219,7 @@ class UsersImport
                         'name' => $data['name'],
                         'email' => $data['email'],
                         'title' => $data['title'] ?: null,
+                        'designation' => $data['designation'] ?: null,
                         'unit_id' => $unit->id,
                         'password' => $defaultPassword,
                         'must_change_password' => true,
@@ -412,8 +413,8 @@ class UsersImport
         }
 
         // For other designations (lecturers, officers, supervisors, etc.),
-        // return null as they are not executive positions
-        // These should be stored in a 'job_title' field if needed
+        // return null as they are not executive positions. The raw designation
+        // is still stored on the user for printing and addressed-to pickers.
         return null;
     }
 }

@@ -10,7 +10,8 @@ class MemoRecipient extends Model
     protected $casts = [
         'delivered_at' => 'datetime',
         'read_at' => 'datetime',
-        'forwarded_at' => 'datetime'
+        'forwarded_at' => 'datetime',
+        'is_hidden_recipient' => 'boolean',
     ];
 
     public function route() { return $this->belongsTo(MemoRoute::class, 'route_id'); }

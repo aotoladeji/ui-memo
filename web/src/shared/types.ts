@@ -1,4 +1,5 @@
-export type Role = 'super_admin' | 'admin' | 'unit_head' | 'principal_officer' | 'staff';
+export type Role = 'super_admin' | 'admin' | 'org_account' | 'unit_head' | 'principal_officer' | 'staff';
+export type OrgScopeType = 'faculty' | 'department' | 'unit';
 export type Classification = 'standard' | 'executive' | 'confidential';
 
 export type ManagedDocumentKind = 'word' | 'sheet';
@@ -70,13 +71,22 @@ export interface DocumentTracking {
 }
 
 export interface Me {
-  id: number; name: string; email: string; role: Role; 
+  id: number; name: string; email: string; role: Role;
   unit_id: number | null; is_executive: boolean; can_send_global_broadcast: boolean;
   staff_no?: string;
+  title?: string | null;
+  position?: string | null;
+  designation?: string | null;
+  display_title?: string;
+  is_org_account?: boolean;
+  account_scope_type?: OrgScopeType | null;
+  account_scope_id?: number | null;
   unit_name?: string | null;
   department_id?: number | null;
   department_name?: string | null;
   faculty_name?: string | null;
+  head_unit_id?: number | null;
+  head_unit_name?: string | null;
   must_change_password?: boolean;
 }
 export interface Reply { id: number; note_id: number; author_id: number; body: string; created_at: string }
@@ -115,11 +125,20 @@ export interface MemoView {
   };
   route: { id: number; kind: 'origin' | 'forward'; depth: number };
   document: { url: string | null; mime: string; page_count: number; page_dims: PageDim[] | null; kind?: 'template' | 'file'; template?: any };
+  distribution?: MemoDistributionTarget[];
+  cc_recipients?: MemoCcRecipient[];
   annotations: { id: number; page_number: number; tool: string; geometry: unknown; style: unknown; classification: Classification; author_id: number }[];
   notes: Note[]; replies: Reply[]; minutes: Minute[]; minuteReplies: MinuteReply[]; authors: Record<string, AuthorInfo>;
   attachments: MemoAttachment[];
 }
 export interface UserLite { id: number; name: string }
+export interface MemoDistributionTarget {
+  type: 'faculty' | 'unit' | 'user' | string;
+  id: number;
+  label: string;
+  hidden: boolean;
+}
+export interface MemoCcRecipient { id: number; name: string | null; staff_no?: string | null }
 export interface ForwardPayload {
   recipient_ids: number[]; message?: string; include_annotations: boolean;
   editor_ids?: number[];
@@ -149,4 +168,7 @@ export interface TrackingStatus {
   };
   thru_chain: MemoRecipientTracking[];
   to_recipients: MemoRecipientTracking[];
+  cc_recipients: MemoRecipientTracking[];
+  distribution: MemoDistributionTarget[];
+  distribution_recipients: (MemoRecipientTracking & { hidden: boolean })[];
 }

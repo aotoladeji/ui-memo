@@ -5,7 +5,7 @@ import { useDocumentTitle } from '@/shared/useDocumentTitle';
 import { Dialog } from '@/shared/ui';
 import { Upload, UserPlus, Pencil, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
 
-interface Row { id: number; name: string; staff_no: string; email: string; role: string; position: string | null; is_active: boolean; is_executive: boolean; can_send_global_broadcast: boolean; unit_id: number; unit?: { id: number; name: string } }
+interface Row { id: number; name: string; staff_no: string; email: string; role: string; position: string | null; designation?: string | null; is_active: boolean; is_executive: boolean; can_send_global_broadcast: boolean; unit_id: number; unit?: { id: number; name: string } }
 interface PreviewRow { row: number; data: { staff_no: string; name: string; email: string; faculty: string; department: string; designation: string; category: string } }
 interface ImportResult { success: boolean; preview?: PreviewRow[]; total?: number; preview_count?: number; file_path?: string; message?: string; imported?: number; failed?: number; errors?: any[]; mapping?: { faculties_created: string[]; departments_created: string[]; units_created: string[] } }
 interface ImportProgress { processed: number; total: number; imported: number; failed: number }
@@ -72,6 +72,11 @@ export default function PeoplePage() {
   
   const { data: currentUser } = useQuery({ queryKey: ['auth-me'], queryFn: async () => (await api.get('/auth/me')).data });
   const isUnitHead = currentUser?.role === 'unit_head';
+  const isOrgAccount = currentUser?.role === 'org_account';
+  const isSuperAdmin = currentUser?.role === 'super_admin';
+  // A unit login, like a unit head, may only add people to its own unit.
+  // Faculty/department logins pick any unit inside their scope instead.
+  const lockUnit = isUnitHead || (isOrgAccount && currentUser?.account_scope_type === 'unit');
   
   // Reset to page 1 when search changes
   useEffect(() => {
@@ -233,7 +238,7 @@ export default function PeoplePage() {
             <UserPlus size={20} strokeWidth={2.5} /> 
             <span>Create Staff</span>
           </button>
-          {!isUnitHead && (
+          {isSuperAdmin && (
             <button
               onClick={() => setShowImportModal(true)}
               className="inline-flex items-center gap-2 px-5 py-2.5 bg-white text-brand-700 font-semibold border-2 border-brand-600 rounded-lg shadow-sm hover:bg-brand-50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 transition-all duration-200"
@@ -281,6 +286,7 @@ export default function PeoplePage() {
               <th className="p-3">Name</th>
               <th className="p-3">Staff no.</th>
               <th className="p-3">Role</th>
+              <th className="p-3">Designation</th>
               <th className="p-3">Position</th>
               <th className="p-3">Unit</th>
               <th className="p-3">Status</th>
@@ -292,6 +298,7 @@ export default function PeoplePage() {
               <td className="p-3"><span className="font-bold">{u.name}</span></td>
               <td className="p-3">{u.staff_no}</td>
               <td className="p-3">{ROLE[u.role] ?? u.role}</td>
+              <td className="p-3">{u.designation || '—'}</td>
               <td className="p-3">{u.position ? POSITION[u.position] ?? u.position : '—'}</td>
               <td className="p-3">{u.unit?.name ?? '—'}</td>
               <td className="p-3">{u.is_active ? 'Active' : 'Inactive'}</td>
@@ -453,6 +460,8 @@ export default function PeoplePage() {
         open={showCreateModal}
         onClose={() => setShowCreateModal(false)}
         isUnitHead={isUnitHead}
+        isSuperAdmin={isSuperAdmin}
+        lockUnit={lockUnit}
         unitId={currentUser?.unit_id ?? null}
       />
       
@@ -464,6 +473,7 @@ export default function PeoplePage() {
         }} 
         user={selectedUser}
         isUnitHead={isUnitHead}
+        lockUnit={lockUnit}
       />
 
       <Dialog 
@@ -509,16 +519,16 @@ export default function PeoplePage() {
   );
 }
 
-function CreateStaffModal({ open, onClose, isUnitHead, unitId }: { open: boolean; onClose: () => void; isUnitHead: boolean; unitId: number | null }) {
+function CreateStaffModal({ open, onClose, isUnitHead, isSuperAdmin, lockUnit, unitId }: { open: boolean; onClose: () => void; isUnitHead: boolean; isSuperAdmin: boolean; lockUnit: boolean; unitId: number | null }) {
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState({
-    staff_no: '', name: '', email: '', password: '', unit_id: '', role: 'staff', position: '', is_executive: false,
+    staff_no: '', name: '', email: '', password: '', unit_id: '', role: 'staff', position: '', designation: '', is_executive: false,
   });
 
   const { data: units } = useQuery({
     queryKey: ['units'],
     queryFn: fetchUnits,
-    enabled: open && !isUnitHead,
+    enabled: open && !lockUnit,
   });
 
   const createMutation = useMutation({
@@ -527,7 +537,7 @@ function CreateStaffModal({ open, onClose, isUnitHead, unitId }: { open: boolean
       queryClient.invalidateQueries({ queryKey: ['admin-people'] });
       queryClient.invalidateQueries({ queryKey: ['admin-org-members'] });
       onClose();
-      setFormData({ staff_no: '', name: '', email: '', password: '', unit_id: '', role: 'staff', position: '', is_executive: false });
+      setFormData({ staff_no: '', name: '', email: '', password: '', unit_id: '', role: 'staff', position: '', designation: '', is_executive: false });
     },
     onError: (error: any) => {
       alert(error.response?.data?.message || 'Failed to create user');
@@ -536,10 +546,10 @@ function CreateStaffModal({ open, onClose, isUnitHead, unitId }: { open: boolean
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    createMutation.mutate(isUnitHead ? {
+    createMutation.mutate(lockUnit ? {
       ...formData,
       unit_id: unitId,
-      role: 'staff',
+      ...(isUnitHead ? { role: 'staff' } : {}),
     } : formData);
   };
 
@@ -600,7 +610,7 @@ function CreateStaffModal({ open, onClose, isUnitHead, unitId }: { open: boolean
 
         <div>
           <label className="block text-sm font-semibold text-ink mb-1.5">Unit <span className="text-red-600">*</span></label>
-          {isUnitHead ? (
+          {lockUnit ? (
             <p className="field w-full px-3 py-2">Your unit</p>
           ) : (
             <select 
@@ -628,7 +638,7 @@ function CreateStaffModal({ open, onClose, isUnitHead, unitId }: { open: boolean
                 <option value="staff">Staff</option>
                 <option value="unit_head">Unit Head</option>
                 <option value="principal_officer">Principal Officer</option>
-                <option value="admin">Admin</option>
+                {isSuperAdmin && <option value="admin">Admin</option>}
               </select>
             </div>
           )}
@@ -649,6 +659,18 @@ function CreateStaffModal({ open, onClose, isUnitHead, unitId }: { open: boolean
               <option value="Bursar">Bursar</option>
               <option value="Director">Director</option>
             </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-1.5">Designation</label>
+            <input
+              type="text"
+              value={formData.designation}
+              onChange={(e) => setFormData({ ...formData, designation: e.target.value })}
+              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors"
+              placeholder="e.g. System Analyst"
+              maxLength={160}
+            />
           </div>
         </div>
 
@@ -699,10 +721,10 @@ function CreateStaffModal({ open, onClose, isUnitHead, unitId }: { open: boolean
   );
 }
 
-function EditStaffModal({ open, onClose, user, isUnitHead }: { open: boolean; onClose: () => void; user: Row | null; isUnitHead: boolean }) {
+function EditStaffModal({ open, onClose, user, isUnitHead, lockUnit }: { open: boolean; onClose: () => void; user: Row | null; isUnitHead: boolean; lockUnit: boolean }) {
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState({
-    staff_no: '', name: '', email: '', unit_id: '', role: 'staff', position: '', is_executive: false, can_send_global_broadcast: false,
+    staff_no: '', name: '', email: '', unit_id: '', role: 'staff', position: '', designation: '', is_executive: false, can_send_global_broadcast: false,
   });
 
   // Update form data when user prop changes
@@ -715,6 +737,7 @@ function EditStaffModal({ open, onClose, user, isUnitHead }: { open: boolean; on
         unit_id: user.unit_id?.toString() || '',
         role: user.role || 'staff',
         position: user.position || '',
+        designation: user.designation || '',
         is_executive: user.is_executive || false,
         can_send_global_broadcast: user.can_send_global_broadcast || false,
       });
@@ -724,7 +747,7 @@ function EditStaffModal({ open, onClose, user, isUnitHead }: { open: boolean; on
   const { data: units } = useQuery({
     queryKey: ['units'],
     queryFn: fetchUnits,
-    enabled: open && !isUnitHead,
+    enabled: open && !lockUnit,
   });
 
   const { data: currentUser } = useQuery({
@@ -745,6 +768,8 @@ function EditStaffModal({ open, onClose, user, isUnitHead }: { open: boolean; on
     },
   });
 
+  const isSuperAdmin = currentUser?.role === 'super_admin';
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isUnitHead) {
@@ -752,10 +777,19 @@ function EditStaffModal({ open, onClose, user, isUnitHead }: { open: boolean; on
       updateMutation.mutate(ownStaffData);
       return;
     }
+    if (lockUnit) {
+      // A unit login keeps people in its own unit; the server still validates roles.
+      const { unit_id: _unitId, can_send_global_broadcast: _canSendGlobal, ...ownStaffData } = formData;
+      updateMutation.mutate(ownStaffData);
+      return;
+    }
+    if (!isSuperAdmin) {
+      const { can_send_global_broadcast: _canSendGlobal, ...staffData } = formData;
+      updateMutation.mutate(staffData);
+      return;
+    }
     updateMutation.mutate(formData);
   };
-
-  const isSuperAdmin = currentUser?.role === 'super_admin';
 
   if (!user) return null;
 
@@ -802,7 +836,7 @@ function EditStaffModal({ open, onClose, user, isUnitHead }: { open: boolean; on
 
         <div>
           <label className="block text-sm font-semibold text-ink mb-1.5">Unit <span className="text-red-600">*</span></label>
-          {isUnitHead ? (
+          {lockUnit ? (
             <p className="field w-full px-3 py-2">Your unit</p>
           ) : (
             <select 
@@ -851,6 +885,18 @@ function EditStaffModal({ open, onClose, user, isUnitHead }: { open: boolean; on
               <option value="Bursar">Bursar</option>
               <option value="Director">Director</option>
             </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-ink mb-1.5">Designation</label>
+            <input
+              type="text"
+              value={formData.designation}
+              onChange={(e) => setFormData({ ...formData, designation: e.target.value })}
+              className="field w-full px-3 py-2 border border-surface-line rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors"
+              placeholder="e.g. Network Administrator"
+              maxLength={160}
+            />
           </div>
         </div>
 
