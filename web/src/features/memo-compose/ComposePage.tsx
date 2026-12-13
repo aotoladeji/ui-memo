@@ -5,7 +5,7 @@ import { api, errorText } from '@/shared/api';
 import { useAuth } from '@/features/auth/authStore';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
 import { measureFile } from '@/features/memo-viewer/store/loadDocument';
-import { MemoTemplate, pageDims, paginate, templatePageCount, todayIso } from '@/shared/memoTemplate';
+import { MemoTemplate, TemplateConfig, pageDims, paginate, templatePageCount, todayIso } from '@/shared/memoTemplate';
 import { TemplateFields, TemplateForm } from '@/features/memo-template/TemplateForm';
 import { TemplateSheet } from '@/features/memo-template/TemplateSheet';
 import { loadCustomPresets, loadSelectedPreset } from '@/shared/templatePresets';
@@ -61,21 +61,47 @@ export default function ComposePage() {
   const selectedPreset = loadSelectedPreset(me.id);
   const customPresets = loadCustomPresets(me.id);
   const selectedCustom = customPresets.find((p) => p.id === selectedPreset.customId);
-  const baseDeptConfig = departmentConfig ? { ...departmentConfig, hide_department_name: true } : { hide_department_name: true, university_name: 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA', header_labels:{from:'FROM',to:'TO',thru:'THRU',date:'DATE',ref:'REF',subject:'SUBJECT'}, fonts:{department_name:{family:'Times New Roman',size:16,weight:'bold',color:'#000000'},university_name:{family:'Times New Roman',size:11,weight:'bold',color:'#000000'},header_labels:{family:'Times New Roman',size:12,weight:'bold',color:'#000000'},body:{family:'Times New Roman',size:12,weight:'normal',color:'#000000'}}, logo_config:{position:'top-center',size:50}, custom_lines:[] };
+  // Build base config from effective template, but don't force hide_department_name;
+  // let the template config from the server decide whether to show department name.
+  // Only add default values for fields not already in the effective config.
+  const defaultBaseConfig: TemplateConfig = {
+    university_name: 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA',
+    header_labels: { from: 'FROM', to: 'TO', thru: 'THRU', date: 'DATE', ref: 'REF', subject: 'SUBJECT' },
+    fonts: {
+      department_name: { family: 'Times New Roman', size: 16, weight: 'bold', color: '#000000' },
+      university_name: { family: 'Times New Roman', size: 11, weight: 'bold', color: '#000000' },
+      header_labels: { family: 'Times New Roman', size: 12, weight: 'bold', color: '#000000' },
+      body: { family: 'Times New Roman', size: 12, weight: 'normal', color: '#000000' },
+    },
+    logo_config: { position: 'top-center', size: 50 },
+    custom_lines: [],
+  };
+  // Start with effective template config, falling back to defaults; do NOT force hide_department_name
+  const baseDeptConfig = departmentConfig ? { ...departmentConfig } : { ...defaultBaseConfig };
+  // Ensure required fields exist if config is empty
+  if (!baseDeptConfig.university_name) baseDeptConfig.university_name = 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA';
+  if (!baseDeptConfig.logo_config) baseDeptConfig.logo_config = { position: 'top-center', size: 50 };
   const activeTemplateConfig = selectedPreset.mode === 'default' ? baseDeptConfig as any : resolveTemplateConfig(selectedPreset.mode, baseDeptConfig, selectedCustom?.config);
+  const signatureUnitId = signatureUnit?.id ?? null;
+
+  // Resolve the configured template for the signing organization. Units inherit
+  // their department, which inherits the faculty when not customised itself.
+  const templateQuery = useMemo(() => {
+    const params = new URLSearchParams();
+    if (signatureUnitId) params.set('unit_id', String(signatureUnitId));
+    else if (departmentId) params.set('department_id', String(departmentId));
+    return params.toString();
+  }, [signatureUnitId, departmentId]);
 
   useEffect(() => {
     let active = true;
-    if (!departmentId) {
-      setDepartmentConfig(null);
-      return () => { active = false; };
-    }
+    const url = templateQuery ? `/templates/effective?${templateQuery}` : '/templates/effective';
 
-    api.get(`/admin/departments/${departmentId}/template`)
+    api.get(url)
       .then((res) => { if (active) setDepartmentConfig(res.data.template_config); })
       .catch(() => { if (active) setDepartmentConfig(null); });
     return () => { active = false; };
-  }, [departmentId]);
+  }, [templateQuery]);
 
   const preview: MemoTemplate = useMemo(() => ({
     v: 1, 

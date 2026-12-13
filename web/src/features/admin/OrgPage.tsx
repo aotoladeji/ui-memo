@@ -6,6 +6,7 @@ import { useDocumentTitle } from "@/shared/useDocumentTitle";
 import { useAuth } from "@/features/auth/authStore";
 import { Dialog } from "@/shared/ui";
 import { Link } from "react-router-dom";
+import type { Me } from "@/shared/types";
 
 interface LoginAccount {
   id: number;
@@ -40,6 +41,18 @@ interface Fac extends OrgNode {
   departments: Dept[];
 }
 type OrgScopeType = "faculty" | "department" | "unit";
+
+/**
+ * Template rights: SuperAdmin anywhere, Admins in their branch,
+ * org accounts only for their own scope node.
+ */
+function canEditTemplate(me: Me | null, scopeType: OrgScopeType, scopeId: number) {
+  if (!me) return false;
+  if (me.role === "super_admin" || me.role === "admin") return true;
+  if (me.role !== "org_account") return false;
+  // Org account can only edit their own scope level
+  return me.account_scope_type === scopeType && Number(me.account_scope_id) === scopeId;
+}
 interface LoginTarget {
   scopeType: OrgScopeType;
   scopeId: number;
@@ -207,14 +220,25 @@ export default function OrgPage() {
         </div>
       </div>
 
-      {/* Faculty List */}
+      {/* Faculty List - one template button per card at faculty level */}
       <ul className="space-y-3">
         {paginatedData.map((f) => (
           <li key={f.id} className="card p-4">
-            <h2 className="font-bold">
-              {f.name}{" "}
-              <span className="font-normal text-ink-soft">({f.code})</span>
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-bold">
+                {f.name}{" "}
+                <span className="font-normal text-ink-soft">({f.code})</span>
+              </h2>
+              {/* Show template button ONLY at faculty level if user can edit it */}
+              {canEditTemplate(me, "faculty", f.id) && (
+                <Link
+                  to={`/admin/template/faculty/${f.id}`}
+                  className="btn btn-ghost flex items-center gap-1 text-xs whitespace-nowrap"
+                >
+                  <Settings size={14} /> Template
+                </Link>
+              )}
+            </div>
             <ul className="mt-2 space-y-2 border-l-2 border-brand-200 pl-4">
               {f.departments.map((d) => (
                 <li key={d.id}>
@@ -277,17 +301,6 @@ export default function OrgPage() {
                         </p>
                       )}
                     </div>
-                    {isSuperAdmin && (
-                      <div className="flex flex-col gap-2">
-                        <Link
-                          to={`/admin/template/${d.id}`}
-                          className="btn btn-ghost flex items-center gap-1 text-xs whitespace-nowrap"
-                        >
-                          <Settings size={14} /> Template
-                        </Link>
-                        <UploadLogoButton deptId={d.id} hasLogo={d.has_logo} />
-                      </div>
-                    )}
                   </div>
                 </li>
               ))}

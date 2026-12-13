@@ -60,8 +60,12 @@ export const routes: RouteObject[] = [
                 { index: true, element: <Navigate to="org" replace /> },
                 { path: 'org', element: <OrgPage /> },
                 {
+                  path: 'template/:scopeType/:scopeId',
+                  element: <RequireRole roles={['super_admin', 'admin', 'org_account']}><TemplateEditorPage /></RequireRole>,
+                },
+                {
                   path: 'template/:departmentId',
-                  element: <RequireRole roles={['super_admin', 'admin']}><TemplateEditorPage /></RequireRole>,
+                  element: <RequireRole roles={['super_admin', 'admin', 'org_account']}><TemplateEditorPage /></RequireRole>,
                 },
                 { path: 'permissions', element: <RequireRole roles={['super_admin']} />, children: [{ index: true, element: <PermissionManager /> }] },
               ],

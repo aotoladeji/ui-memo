@@ -19,7 +19,7 @@ export interface DAttachment { id: number; memo_id: number; name: string; mime: 
 export interface DRule { route_id: number; target_type: 'sticky_note' | 'annotation' | 'minute'; target_id: number; effect: 'include' | 'exclude' }
 export interface DB {
   seq: Record<string, number>;
-  faculties: { id: number; name: string; code: string; account_user_id?: number | null }[]; departments: { id: number; faculty_id: number; name: string; code: string; account_user_id?: number | null }[]; units: { id: number; department_id: number; name: string; code: string; head_user_id?: number | null; account_user_id?: number | null }[];
+  faculties: { id: number; name: string; code: string; account_user_id?: number | null; template_config?: any }[]; departments: { id: number; faculty_id: number; name: string; code: string; account_user_id?: number | null; template_config?: any }[]; units: { id: number; department_id: number; name: string; code: string; head_user_id?: number | null; account_user_id?: number | null; template_config?: any }[];
   users: DUser[]; memos: DMemo[]; docs: DDoc[]; routes: DRoute[]; recipients: DRecipient[]; annotations: DAnn[]; notes: DNote[]; replies: DReply[]; minutes: DMinute[]; minuteReplies: DMinuteReply[]; attachments: DAttachment[]; rules: DRule[]; distributionTargets: DDistributionTarget[];
 }
 

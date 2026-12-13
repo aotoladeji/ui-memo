@@ -77,6 +77,9 @@ Route::prefix('v1')->group(function () {
         // Department logo (viewable by authenticated users)
         Route::get('departments/{department}/logo', [OrgController::class, 'showLogo']);
 
+        // Effective template for the compose screen (unit -> department -> faculty -> default).
+        Route::get('templates/effective', [OrgController::class, 'effectiveTemplate']);
+
         // Administration
         Route::prefix('admin')->group(function () {
             // Organization accounts may read the tree and manage their own units/people;
@@ -86,14 +89,20 @@ Route::prefix('v1')->group(function () {
                 Route::post('units', [OrgController::class, 'storeUnit']);
                 Route::patch('units/{unit}', [OrgController::class, 'updateUnit']);
                 Route::delete('units/{unit}', [OrgController::class, 'destroyUnit']);
+
+                // Template configuration for the organization the account belongs to.
+                Route::get('faculties/{faculty}/template', [OrgController::class, 'getFacultyTemplate']);
+                Route::put('faculties/{faculty}/template', [OrgController::class, 'updateFacultyTemplate']);
+                Route::get('departments/{department}/template', [OrgController::class, 'getTemplate']);
+                Route::put('departments/{department}/template', [OrgController::class, 'updateTemplate']);
+                Route::get('units/{unit}/template', [OrgController::class, 'getUnitTemplate']);
+                Route::put('units/{unit}/template', [OrgController::class, 'updateUnitTemplate']);
             });
             Route::middleware('role:super_admin,admin')->group(function () {
                 Route::post('departments', [OrgController::class, 'storeDepartment']);
                 Route::patch('departments/{department}', [OrgController::class, 'updateDepartment']);
                 Route::delete('departments/{department}', [OrgController::class, 'destroyDepartment']);
                 Route::post('departments/{department}/logo', [OrgController::class, 'uploadLogo']);
-                Route::get('departments/{department}/template', [OrgController::class, 'getTemplate']);
-                Route::put('departments/{department}/template', [OrgController::class, 'updateTemplate']);
             });
             Route::middleware('role:super_admin,admin,org_account')->group(function () {
                 Route::get('users', [UserAdminController::class, 'index']);

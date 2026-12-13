@@ -685,6 +685,130 @@ const orgNode = (db: DB, type: string, id: number) =>
   : type === 'unit' ? db.units.find((u) => u.id === id)
   : undefined;
 
+const DEFAULT_TEMPLATE_CONFIG = {
+  university_name: 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA',
+  header_labels: { from: 'FROM', to: 'TO', thru: 'THRU', date: 'DATE', ref: 'REF', subject: 'SUBJECT' },
+  fonts: {
+    department_name: { family: 'Times New Roman', size: 16, weight: 'bold', color: '#000000' },
+    university_name: { family: 'Times New Roman', size: 11, weight: 'bold', color: '#000000' },
+    header_labels: { family: 'Times New Roman', size: 12, weight: 'bold', color: '#000000' },
+    body: { family: 'Times New Roman', size: 12, weight: 'normal', color: '#000000' },
+  },
+  logo_config: { position: 'top-center', size: 50 },
+  custom_lines: [] as any[],
+};
+
+const templateScope = (collection: string): 'faculty' | 'department' | 'unit' | null =>
+  collection === 'faculties' ? 'faculty'
+  : collection === 'departments' ? 'department'
+  : collection === 'units' ? 'unit'
+  : null;
+
+function templateContext(db: DB, query: Record<string, any>, me: DUser) {
+  let unit = query.unit_id ? db.units.find((u) => u.id === Number(query.unit_id)) : undefined;
+  let department = query.department_id
+    ? db.departments.find((d) => d.id === Number(query.department_id))
+    : unit ? db.departments.find((d) => d.id === unit!.department_id) : undefined;
+  let faculty = query.faculty_id
+    ? db.faculties.find((f) => f.id === Number(query.faculty_id))
+    : department ? db.faculties.find((f) => f.id === department!.faculty_id) : undefined;
+
+  if (!unit && !department && !faculty) {
+    const scopeId = Number(me.account_scope_id ?? 0);
+    if (me.account_scope_type === 'faculty') {
+      faculty = db.faculties.find((f) => f.id === scopeId);
+    } else if (me.account_scope_type === 'department') {
+      department = db.departments.find((d) => d.id === scopeId);
+      faculty = department ? db.faculties.find((f) => f.id === department!.faculty_id) : undefined;
+    } else if (me.account_scope_type === 'unit') {
+      unit = db.units.find((u) => u.id === scopeId);
+      department = unit ? db.departments.find((d) => d.id === unit!.department_id) : undefined;
+      faculty = department ? db.faculties.find((f) => f.id === department!.faculty_id) : undefined;
+    } else if (me.unit_id) {
+      unit = db.units.find((u) => u.id === me.unit_id);
+      department = unit ? db.departments.find((d) => d.id === unit!.department_id) : undefined;
+      faculty = department ? db.faculties.find((f) => f.id === department!.faculty_id) : undefined;
+    }
+  }
+
+  return { unit, department, faculty };
+}
+
+function canManageTemplateMock(me: DUser, scope: 'faculty' | 'department' | 'unit', id: number, db: DB) {
+  if (me.role === 'super_admin' || me.role === 'admin') return true;
+  if (me.role !== 'org_account') return false;
+
+  const ownId = Number(me.account_scope_id ?? 0);
+  if (me.account_scope_type === scope && ownId === id) return true;
+
+  if (me.account_scope_type === 'faculty') {
+    if (scope === 'department') return db.departments.some((d) => d.id === id && d.faculty_id === ownId);
+    if (scope === 'unit') {
+      const unit = db.units.find((u) => u.id === id);
+      const department = unit ? db.departments.find((d) => d.id === unit.department_id) : null;
+      return department?.faculty_id === ownId;
+    }
+  }
+
+  if (me.account_scope_type === 'department' && scope === 'unit') {
+    return db.units.some((u) => u.id === id && u.department_id === ownId);
+  }
+
+  return false;
+}
+
+on('get', '/templates/effective', (c) => {
+  const me = need(c);
+  const { unit, department, faculty } = templateContext(c.db, c.query, me);
+  const source = unit?.template_config ? 'unit'
+    : department?.template_config ? 'department'
+    : faculty?.template_config ? 'faculty'
+    : 'default';
+  return ok({
+    template_config: unit?.template_config ?? department?.template_config ?? faculty?.template_config ?? DEFAULT_TEMPLATE_CONFIG,
+    source,
+  });
+});
+on('get', '/admin/:collection/:id/template', (c) => {
+  const me = need(c);
+  const scope = templateScope(c.params.collection);
+  const id = Number(c.params.id);
+  if (!scope) throw new HttpError(404, 'Not found.');
+  if (!canManageTemplateMock(me, scope, id, c.db)) throw new HttpError(403, 'Forbidden.');
+
+  const node = orgNode(c.db, scope, id) as { template_config?: any } | undefined;
+  if (!node) throw new HttpError(404, 'Not found.');
+
+  const { unit, department, faculty } = templateContext(c.db, scope === 'unit'
+    ? { unit_id: id }
+    : scope === 'department'
+      ? { department_id: id }
+      : { faculty_id: id }, me);
+
+  return ok({
+    template_config: node.template_config
+      ?? (scope === 'department' ? faculty?.template_config : undefined)
+      ?? (scope === 'unit' ? department?.template_config ?? faculty?.template_config : undefined)
+      ?? (scope === 'faculty' ? faculty?.template_config : undefined)
+      ?? DEFAULT_TEMPLATE_CONFIG,
+    unit: unit?.id,
+  });
+});
+on('put', '/admin/:collection/:id/template', (c) => {
+  const me = need(c);
+  const scope = templateScope(c.params.collection);
+  const id = Number(c.params.id);
+  if (!scope) throw new HttpError(404, 'Not found.');
+  if (!canManageTemplateMock(me, scope, id, c.db)) throw new HttpError(403, 'Forbidden.');
+
+  const node = orgNode(c.db, scope, id) as { template_config?: any } | undefined;
+  if (!node) throw new HttpError(404, 'Not found.');
+
+  node.template_config = c.body ?? {};
+  persist(c.db);
+  return ok({ template_config: node.template_config });
+});
+
 on('get', '/admin/org', (c) => {
   const me = admin(c); const s = orgScope(me, c.db);
   return ok(c.db.faculties.map((f) => ({

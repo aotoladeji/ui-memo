@@ -171,19 +171,88 @@ class OrgController extends Controller
     }
 
     // Template Configuration
+    /** Returns the template a compose screen should start from for the chosen organization. */
+    public function effectiveTemplate(Request $r)
+    {
+        [$unit, $department, $faculty] = $this->resolveTemplateContext($r);
+
+        $config = $unit?->template_config
+            ?? $department?->template_config
+            ?? $faculty?->template_config;
+
+        return response()->json([
+            'template_config' => $config ?? $this->defaultTemplateConfig(),
+            'source' => $unit?->template_config ? 'unit'
+                : ($department?->template_config ? 'department'
+                : ($faculty?->template_config ? 'faculty' : 'default')),
+        ]);
+    }
+
+    public function getFacultyTemplate(Request $r, Faculty $faculty)
+    {
+        abort_unless($this->canManageTemplate($r->user(), 'faculty', $faculty->id), 403);
+
+        return response()->json([
+            'template_config' => $faculty->template_config ?? $this->defaultTemplateConfig(),
+        ]);
+    }
+
+    public function updateFacultyTemplate(Request $r, Faculty $faculty)
+    {
+        abort_unless($this->canManageTemplate($r->user(), 'faculty', $faculty->id), 403);
+
+        $faculty->update(['template_config' => $this->validatedTemplateConfig($r)]);
+        return response()->json([
+            'template_config' => $faculty->fresh()->template_config,
+        ]);
+    }
+
     public function getTemplate(Request $r, Department $department)
     {
-        abort_unless($this->scope->canDepartment($r->user(), $department->id), 403);
+        abort_unless($this->canManageTemplate($r->user(), 'department', $department->id), 403);
+
         return response()->json([
-            'template_config' => $department->template_config ?? $this->defaultTemplateConfig(),
+            'template_config' => $department->template_config
+                ?? $department->faculty?->template_config
+                ?? $this->defaultTemplateConfig(),
         ]);
     }
 
     public function updateTemplate(Request $r, Department $department)
     {
-        abort_unless($this->scope->canDepartment($r->user(), $department->id), 403);
-        
-        $validated = $r->validate([
+        abort_unless($this->canManageTemplate($r->user(), 'department', $department->id), 403);
+
+        $department->update(['template_config' => $this->validatedTemplateConfig($r)]);
+        return response()->json([
+            'template_config' => $department->fresh()->template_config,
+        ]);
+    }
+
+    public function getUnitTemplate(Request $r, Unit $unit)
+    {
+        abort_unless($this->canManageTemplate($r->user(), 'unit', $unit->id), 403);
+
+        return response()->json([
+            'template_config' => $unit->template_config
+                ?? $unit->department?->template_config
+                ?? $unit->department?->faculty?->template_config
+                ?? $this->defaultTemplateConfig(),
+        ]);
+    }
+
+    public function updateUnitTemplate(Request $r, Unit $unit)
+    {
+        abort_unless($this->canManageTemplate($r->user(), 'unit', $unit->id), 403);
+
+        $unit->update(['template_config' => $this->validatedTemplateConfig($r)]);
+        return response()->json([
+            'template_config' => $unit->fresh()->template_config,
+        ]);
+    }
+
+    private function validatedTemplateConfig(Request $r): array
+    {
+        return $r->validate([
             'university_name' => 'required|string|max:255',
             'header_labels' => 'required|array',
             'header_labels.from' => 'required|string|max:50',
@@ -228,11 +297,87 @@ class OrgController extends Controller
             'custom_lines.*.font_weight' => 'required|in:normal,bold',
             'custom_lines.*.font_color' => 'required|string|regex:/^#[0-9A-Fa-f]{6}$/',
         ]);
+    }
 
-        $department->update(['template_config' => $validated]);
-        return response()->json([
-            'template_config' => $department->fresh()->template_config,
-        ]);
+    /**
+     * Resolve the unit/department/faculty used by the compose screen.
+     * Explicit query parameters win; otherwise the signed-in account's own
+     * organization is used, including organization logins with no personal unit.
+     */
+    private function resolveTemplateContext(Request $r): array
+    {
+        $unit = $r->filled('unit_id') ? Unit::with('department.faculty')->find((int) $r->input('unit_id')) : null;
+        $department = $r->filled('department_id')
+            ? Department::with('faculty')->find((int) $r->input('department_id'))
+            : $unit?->department;
+        $faculty = $r->filled('faculty_id')
+            ? Faculty::find((int) $r->input('faculty_id'))
+            : $department?->faculty;
+
+        if (! $unit && ! $department && ! $faculty) {
+            $user = $r->user();
+
+            if ($user->isOrgAccount()) {
+                $scopeId = (int) $user->account_scope_id;
+                if ($user->account_scope_type === 'faculty') {
+                    $faculty = Faculty::find($scopeId);
+                } elseif ($user->account_scope_type === 'department') {
+                    $department = Department::with('faculty')->find($scopeId);
+                    $faculty = $department?->faculty;
+                } elseif ($user->account_scope_type === 'unit') {
+                    $unit = Unit::with('department.faculty')->find($scopeId);
+                    $department = $unit?->department;
+                    $faculty = $department?->faculty;
+                }
+            }
+
+            if (! $unit && ! $department && ! $faculty) {
+                $user->loadMissing('unit.department.faculty');
+                $unit = $user->unit;
+                $department = $unit?->department;
+                $faculty = $department?->faculty;
+            }
+        }
+
+        return [$unit, $department, $faculty];
+    }
+
+    /**
+     * SuperAdmins manage any level. Scoped admins manage their scope. An
+     * organization login manages its own node and the nodes below it (a
+     * faculty login covers its departments/units, a unit login only its unit).
+     */
+    private function canManageTemplate(User $user, string $type, int $id): bool
+    {
+        if ($user->isSuperAdmin()) return true;
+
+        if ($user->role === 'admin') {
+            return match ($type) {
+                'faculty' => $this->scope->canFaculty($user, $id),
+                'department' => $this->scope->canDepartment($user, $id),
+                'unit' => ($unit = Unit::find($id)) && $this->scope->canUnit($user, $unit),
+                default => false,
+            };
+        }
+
+        if (! $user->isOrgAccount()) return false;
+
+        $ownType = $user->account_scope_type;
+        $ownId = (int) $user->account_scope_id;
+        if ($ownType === $type && $ownId === $id) return true;
+
+        return match ($ownType) {
+            'faculty' => match ($type) {
+                'department' => Department::whereKey($id)->where('faculty_id', $ownId)->exists(),
+                'unit' => Unit::whereKey($id)
+                    ->whereHas('department', fn ($q) => $q->where('faculty_id', $ownId))
+                    ->exists(),
+                default => false,
+            },
+            'department' => $type === 'unit'
+                && Unit::whereKey($id)->where('department_id', $ownId)->exists(),
+            default => false,
+        };
     }
 
     private function defaultTemplateConfig(): array
@@ -274,7 +419,7 @@ class OrgController extends Controller
                 ],
             ],
             'logo_config' => [
-                'position' => 'top-left',
+                'position' => 'top-center',
                 'size' => 50,
             ],
             'custom_lines' => [],

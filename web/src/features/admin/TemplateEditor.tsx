@@ -63,7 +63,25 @@ const LOGO_POSITIONS = [
   { value: 'none', label: 'No Logo' },
 ] as const;
 
-export function TemplateEditor({ departmentId, departmentName }: { departmentId: number; departmentName: string }) {
+const TEMPLATE_COLLECTIONS = {
+  faculty: 'faculties',
+  department: 'departments',
+  unit: 'units',
+} as const;
+
+export type TemplateScopeType = keyof typeof TEMPLATE_COLLECTIONS;
+
+export function TemplateEditor({
+  scopeType,
+  scopeId,
+  name,
+  departmentId,
+}: {
+  scopeType: TemplateScopeType;
+  scopeId: number;
+  name: string;
+  departmentId: number | null;
+}) {
   const [config, setConfig] = useState<TemplateConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -72,13 +90,13 @@ export function TemplateEditor({ departmentId, departmentName }: { departmentId:
 
   useEffect(() => {
     loadTemplate();
-  }, [departmentId]);
+  }, [scopeType, scopeId]);
 
   const loadTemplate = async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await api.get(`/admin/departments/${departmentId}/template`);
+      const res = await api.get(`/admin/${TEMPLATE_COLLECTIONS[scopeType]}/${scopeId}/template`);
       setConfig(res.data.template_config);
     } catch (err) {
       setError(errorText(err));
@@ -93,7 +111,7 @@ export function TemplateEditor({ departmentId, departmentName }: { departmentId:
     setError('');
     setSuccess('');
     try {
-      await api.put(`/admin/departments/${departmentId}/template`, config);
+      await api.put(`/admin/${TEMPLATE_COLLECTIONS[scopeType]}/${scopeId}/template`, config);
       setSuccess('Template saved successfully');
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
@@ -159,8 +177,8 @@ export function TemplateEditor({ departmentId, departmentName }: { departmentId:
   const previewTemplate: MemoTemplate | null = config
     ? {
         v: 1,
-        department_id: departmentId,
-        department_name: departmentName,
+        department_id: departmentId ?? (scopeType === 'department' ? scopeId : null),
+        department_name: name,
         office_line: '',
         from_name: 'Preview User',
         from_staff_no: '12345',
@@ -186,7 +204,11 @@ export function TemplateEditor({ departmentId, departmentName }: { departmentId:
 
   return (
     <div className="mx-auto max-w-7xl p-4 sm:p-6">
-      <h1 className="mb-6 text-2xl font-bold">Template Editor - {departmentName}</h1>
+      <h1 className="mb-2 text-2xl font-bold">Template Editor - {name}</h1>
+      <p className="mb-6 text-sm text-ink-soft">
+        This {scopeType} template is used by new memos created within it unless a more specific
+        department or unit template is set.
+      </p>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_480px]">
         {/* Configuration Panel */}
