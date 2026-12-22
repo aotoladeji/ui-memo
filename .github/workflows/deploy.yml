@@ -1,0 +1,72 @@
+
+name: Deploy UI Memo
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-memo-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to University Ubuntu Server
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout latest code
+        uses: actions/checkout@v4
+
+      - name: Build React frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Deploy application
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APP="/var/www/ui-memo"
+          SOURCE="$GITHUB_WORKSPACE"
+
+          echo "Deploying UI Memo..."
+
+          # Update Laravel source while preserving live server data.
+          rsync -rt \
+            --exclude='.env' \
+            --exclude='vendor/' \
+            --exclude='storage/' \
+            --exclude='bootstrap/cache/' \
+            --exclude='public/storage' \
+            "$SOURCE/api/" "$APP/api/"
+
+          # Install production Laravel dependencies.
+          cd "$APP/api"
+
+          composer install \
+            --no-dev \
+            --prefer-dist \
+            --optimize-autoloader \
+            --no-interaction
+
+          # Refresh Laravel caches.
+          php artisan optimize:clear
+          php artisan config:cache
+          php artisan route:cache
+          php artisan view:cache
+
+          # Publish the new React production build.
+          mkdir -p "$APP/web/dist"
+
+          rsync -rt --delete \
+            "$SOURCE/web/dist/" "$APP/web/dist/"
+
+          echo "UI Memo deployment completed successfully."
