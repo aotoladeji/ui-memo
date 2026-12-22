@@ -86,6 +86,7 @@ class ForwardToNextInChain
                     'recipient_type' => 'thru',
                     'recipient_order' => $nextIndex,
                 ]);
+                // Remove any stale thru recipients at this order from other branches
                 MemoRecipient::where('memo_id', $locked->id)
                     ->where('user_id', $nextThruUserId)
                     ->where('recipient_type', 'thru')
@@ -109,6 +110,7 @@ class ForwardToNextInChain
                     'remaining_thru_count' => count($thruChain) - $nextIndex - 1,
                 ];
             } else {
+                // When THRU chain completes, only delete final recipients that haven't been delivered yet
                 MemoRecipient::where('memo_id', $locked->id)
                     ->whereIn('recipient_type', ['to', 'cc', 'distribution'])
                     ->whereNull('delivered_at')

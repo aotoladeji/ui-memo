@@ -292,6 +292,52 @@ export default function ComposePage() {
           </div>
           <p className="text-xs text-ink-soft">Choose approvers and final recipients once, when you send the draft.</p>
           {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
+          {/* Distribution/CC only available for template memos */}
+          {mode === 'template' && (
+            <>
+              <div className="mt-4">
+                <label className="block text-sm font-bold">CC (optional)</label>
+                <div className="space-y-2">
+                  {value.cc.map((ccItem, idx) => (
+                    <div key={idx} className="flex gap-2">
+                      <StaffAutocomplete
+                        label=""
+                        value={ccItem}
+                        onChange={(v) => {
+                          const newCc = [...value.cc];
+                          newCc[idx] = v;
+                          set('cc', newCc);
+                        }}
+                        placeholder={idx === 0 ? "e.g. The Registrar" : "Additional CC"}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-ghost px-2"
+                        onClick={() => {
+                          const newCc = value.cc.filter((_, i) => i !== idx);
+                          set('cc', newCc);
+                        }}
+                        title="Remove this CC"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="btn btn-ghost text-sm w-full"
+                    onClick={() => set('cc', [...value.cc, ''])}
+                  >
+                    + Add CC
+                  </button>
+                </div>
+              </div>
+              <div className="mt-4">
+                <label className="block text-sm font-bold">Distribution (optional)</label>
+                <p className="text-xs text-ink-soft">Available for template memos only - recipients are active members of the target faculty/unit.</p>
+              </div>
+            </>
+          )}
           <button className="btn btn-primary w-full" disabled={busy || !f.subject.trim() || (mode === 'template' ? !f.to.trim() || (!draftingRequestId && !f.signature_unit) : !file)}>{busy ? 'Creating…' : 'Create draft and annotate'}</button>
         </div>
 
