@@ -61,7 +61,7 @@ jobs:
           php artisan optimize:clear
           php artisan config:cache
           php artisan route:cache
-          php artisan view:cache
+        
 
           # Publish the new React production build.
           mkdir -p "$APP/web/dist"
