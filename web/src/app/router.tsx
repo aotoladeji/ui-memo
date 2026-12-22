@@ -84,5 +84,10 @@ export const routes: RouteObject[] = [
   },
 ];
 
-export const createAppRouter = () => createBrowserRouter(routes);
-export const createTestRouter = (path: string) => createMemoryRouter(routes, { initialEntries: [path] });
+export const createAppRouter = () =>
+  createBrowserRouter(routes, {
+    basename: import.meta.env.BASE_URL.replace(/\/$/, ''),
+  });
+
+export const createTestRouter = (path: string) =>
+  createMemoryRouter(routes, { initialEntries: [path] });
