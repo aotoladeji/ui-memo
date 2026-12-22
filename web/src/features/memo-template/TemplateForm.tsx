@@ -4,7 +4,7 @@ import { TableBuilder } from './TableBuilder';
 import { useRef } from 'react';
 import { Bold, Italic, Strikethrough, Underline } from 'lucide-react';
 
-export type TemplateFields = Omit<MemoTemplate, 'v' | 'department_id' | 'template_config' | 'template_preset'> & { 
+export type TemplateFields = Omit<Pick<MemoTemplate, 'to' | 'thru' | 'cc' | 'date' | 'office_line' | 'body'>, 'thru' | 'cc'> & { 
   subject: string;
   from_name: string;
   from_staff_no: string;

@@ -44,25 +44,20 @@ function categorizeRow(row: Row): Category {
   
   // Exact/preferred category matches first
   const categoryMap: Record<Category, RegExp> = {
+    'all': /.*/i,                          // matches everything
     'vc': /vice.chancellor|vc\s+office/i,
     'dvc': /deputy.vice.chancellor|dvc\s+office/i,
     'dean': /dean/i,
     'hod': /head.of.department|hod/i,
     'units': /unit|centre|division/i,
+    'other': /.*/i,                        // fallback for everything else
   };
   
-  for (const [cat, regex] of Object.entries(categoryMap)) {
+  for (const [cat, regex] of Object.entries(categoryMap) as [Category, RegExp][]) {
     if (regex.test(dept)) return cat;
   }
   
-  // Fallback: check for partial keywords
-  if (dept.includes('vice-chancellor') || dept.includes('vc office')) return 'vc';
-  if (dept.includes('deputy vice-chancellor') || dept.includes('dvc office')) return 'dvc';
-  if (dept.includes('dean')) return 'dean';
-  if (dept.includes('hod') || dept.includes('head of department')) return 'hod';
-  if (dept.includes('unit') || dept.includes('centre') || dept.includes('division')) return 'units';
-  
-  return 'other';
+  return 'other' as Category;
 }
 
 function formatMemoTimestamp(value?: string | null): string | null {
