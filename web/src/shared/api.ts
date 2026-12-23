@@ -14,6 +14,24 @@ if (USE_MOCK) {
     import('@/mock/adapter').then((m) => m.mockAdapter(cfg));
 }
 
+// Existing helper used throughout the application.
+export function errorText(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    return (
+      error.response?.data?.message ||
+      error.response?.data?.error ||
+      error.message ||
+      'An unexpected error occurred.'
+    );
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return 'An unexpected error occurred.';
+}
+
 api.interceptors.request.use((cfg) => {
   const token = localStorage.getItem('ui_memo_token');
 
@@ -32,14 +50,9 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      const sentAuthorization =
-        error.config?.headers?.Authorization;
+      const sentAuthorization = error.config?.headers?.Authorization;
+      const currentToken = localStorage.getItem('ui_memo_token');
 
-      const currentToken =
-        localStorage.getItem('ui_memo_token');
-
-      // Only invalidate the token that actually failed.
-      // An older request must not delete a newer login token.
       if (
         currentToken &&
         sentAuthorization === `Bearer ${currentToken}`
