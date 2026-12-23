@@ -1,4 +1,3 @@
-
 <?php
 
 namespace App\Http\Middleware;
@@ -14,11 +13,10 @@ class RequirePasswordChange
         $user = $request->user();
 
         if ($user && $user->must_change_password) {
-            // Allow password change, account details and logout.
             $allowedRoutes = [
-                'v1/auth/change-password',
-                'v1/auth/me',
-                'v1/auth/logout',
+                'memo/api/v1/auth/change-password',
+                'memo/api/v1/auth/me',
+                'memo/api/v1/auth/logout',
             ];
 
             if (!in_array($request->path(), $allowedRoutes, true)) {
