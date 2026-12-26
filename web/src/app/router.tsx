@@ -3,6 +3,7 @@ import { createBrowserRouter, createMemoryRouter, Navigate, RouteObject } from '
 import Root from './Root';
 import AppLayout from './layouts/AppLayout';
 import { RequireAuth, RequireRole } from './guards';
+import { useAuth } from '@/features/auth/authStore';
 import { NotFound, RouteError } from './pages';
 import LoginPage from '@/features/auth/LoginPage';
 import PasswordChangePage from '@/features/auth/PasswordChangePage';
@@ -29,6 +30,11 @@ const PermissionManager = lazy(() => import('@/features/permissions/PermissionMa
  *  /admin/org|people   SuperAdmin, Admin, organization logins (scoped)
  *  /admin/permissions  SuperAdmin
  */
+/** Organization logins land on drafting; everyone else lands on the inbox. */
+function HomeRedirect() {
+  const role = useAuth((s) => s.me?.role);
+  return <Navigate to={role === 'org_account' ? '/drafting' : '/inbox'} replace />;
+}
 export const routes: RouteObject[] = [
   {
     element: <Root />, errorElement: <RouteError />,
@@ -42,7 +48,7 @@ export const routes: RouteObject[] = [
         children: [{
           element: <AppLayout />,
           children: [
-            { index: true, element: <Navigate to="/inbox" replace /> },
+            { index: true, element: <HomeRedirect /> },
             { path: 'inbox', element: <MemoListPage box="inbox" /> },
             { path: 'sent', element: <MemoListPage box="sent" /> },
             { path: 'drafts', element: <MemoListPage box="drafts" /> },
@@ -51,7 +57,7 @@ export const routes: RouteObject[] = [
             { path: 'documents', element: <DocumentsPage /> },
             {
               path: 'drafting',
-              element: <RequireRole roles={['super_admin', 'admin', 'unit_head', 'principal_officer', 'staff']} />,
+              element: <RequireRole roles={['super_admin', 'admin', 'unit_head', 'principal_officer', 'org_account', 'staff']} />,
               children: [{ index: true, element: <DraftingPage /> }],
             },
             {

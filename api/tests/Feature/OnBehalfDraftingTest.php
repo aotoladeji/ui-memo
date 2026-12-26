@@ -214,4 +214,72 @@ class OnBehalfDraftingTest extends TestCase
         $this->assertSame($superAdmin->staff_no, $memo->document->template_data['from_staff_no']);
         $this->assertNotSame($this->other->name, $memo->document->template_data['from_name']);
     }
-}
+
+    private function orgAccount(string $scopeType, int $scopeId, string $email): User
+    {
+        return User::forceCreate([
+            'staff_no' => null,
+            'name' => ucfirst($scopeType) . ' Office',
+            'email' => $email,
+            'password' => 'password123',
+            'unit_id' => $scopeType === 'unit' ? $scopeId : null,
+            'role' => 'org_account',
+            'account_scope_type' => $scopeType,
+            'account_scope_id' => $scopeId,
+            'is_active' => true,
+            'must_change_password' => false,
+        ]);
+    }
+
+    public function test_unit_login_assigns_drafting_within_its_unit_and_keeps_org_identity(): void
+    {
+        $account = $this->orgAccount('unit', $this->unit->id, 'registry@t.test');
+        Sanctum::actingAs($account);
+        $requestId = $this->postJson('/api/v1/drafting-requests', ['drafter_id' => $this->secretary->id])
+            ->assertCreated()->json('id');
+        // Outside its unit: refused.
+        $this->postJson('/api/v1/drafting-requests', ['drafter_id' => $this->other->id])->assertForbidden();
+        // Organization logins are never drafters themselves.
+        $this->postJson('/api/v1/drafting-requests', ['drafter_id' => $account->id])->assertStatus(422);
+        // The login sees its own assignments.
+        $this->assertCount(1, $this->getJson('/api/v1/drafting-requests')->assertOk()->json());
+
+        Sanctum::actingAs($this->secretary);
+        $memoId = $this->postJson('/api/v1/memos', [
+            'kind' => 'template', 'drafting_request_id' => $requestId, 'subject' => 'Unit login memo', 'routing_type' => 'peer',
+            'template' => ['to' => 'Recipient', 'date' => '2026-12-10', 'body' => 'Draft'],
+        ])->assertCreated()->json('id');
+        $memo = Memo::findOrFail($memoId);
+        $this->assertSame($account->id, $memo->created_by);
+        $this->assertSame($this->secretary->id, $memo->drafted_by_id);
+        $template = $memo->document->template_data;
+        $this->assertSame($account->name, $template['from_name']);
+        // Organization logins carry no staff number, so the memo prints none.
+        $this->assertSame('', $template['from_staff_no']);
+        $this->assertSame($account->name, $template['signature']['name']);
+        $this->assertSame($this->unit->name, $template['signature']['unit']);
+        $this->postJson('/api/v1/drafting-requests/' . $requestId . '/submit')->assertOk();
+
+        Sanctum::actingAs($account);
+        $this->postJson('/api/v1/drafting-requests/' . $requestId . '/approve', ['send_authorized' => true])->assertOk();
+        Sanctum::actingAs($this->secretary);
+        $this->postJson("/api/v1/memos/{$memoId}/send", ['recipient_ids' => [$this->recipient->id]])->assertOk();
+    }
+
+    public function test_department_login_assigns_any_drafter_in_its_department_but_not_outside(): void
+    {
+        $account = $this->orgAccount('department', $this->unit->department_id, 'csc@t.test');
+        Sanctum::actingAs($account);
+        // Both units belong to the login's department.
+        $this->postJson('/api/v1/drafting-requests', ['drafter_id' => $this->secretary->id])->assertCreated();
+        $this->postJson('/api/v1/drafting-requests', ['drafter_id' => $this->other->id])->assertCreated();
+
+        $outsideFaculty = Faculty::create(['name' => 'Other Faculty', 'code' => 'OF']);
+        $outsideDepartment = Department::create(['faculty_id' => $outsideFaculty->id, 'name' => 'Out Dept', 'code' => 'OD']);
+        $outsideUnit = Unit::create(['department_id' => $outsideDepartment->id, 'name' => 'Out Unit', 'code' => 'OU']);
+        $outside = User::forceCreate([
+            'staff_no' => 'OUT002', 'name' => 'Outside Drafter', 'email' => 'out2@t.test', 'password' => 'password123',
+            'unit_id' => $outsideUnit->id, 'role' => 'staff', 'is_active' => true,
+        ]);
+        $this->postJson('/api/v1/drafting-requests', ['drafter_id' => $outside->id])->assertForbidden();
+    }}

@@ -24,6 +24,7 @@ class User extends Authenticatable
     public function canPrepareOnBehalf(): bool
     {
         return $this->isSuperAdmin()
+            || $this->role === 'org_account'
             || in_array($this->role, ['unit_head', 'principal_officer'], true);
     }
 

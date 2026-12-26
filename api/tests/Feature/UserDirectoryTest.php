@@ -51,4 +51,24 @@ class UserDirectoryTest extends TestCase
             ->assertOk()
             ->assertJsonFragment(['name' => 'Tunde Bello', 'designation' => 'Network Administrator']);
     }
-}
+
+    public function test_organization_logins_are_not_offered_as_memo_recipients(): void
+    {
+        $me = $this->makeUser('ST001', 'Ada Okafor');
+        $this->makeUser('ORG001', 'Registry Office Login', [
+            'role' => 'org_account',
+            'email' => 'registry@ui.edu.ng',
+        ]);
+        $this->makeUser('ORG002', 'Science Faculty Login', [
+            'role' => 'org_account',
+            'email' => 'science@ui.edu.ng',
+        ]);
+        Sanctum::actingAs($me);
+
+        $names = collect($this->getJson('/api/v1/users/search')->assertOk()->json())->pluck('name');
+        $this->assertFalse($names->contains('Registry Office Login'));
+        $this->assertFalse($names->contains('Science Faculty Login'));
+
+        $hit = collect($this->getJson('/api/v1/users/search?q=Registry')->assertOk()->json())->pluck('name');
+        $this->assertFalse($hit->contains('Registry Office Login'));
+    }}

@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\{MemoDraftingRequest, User};
+use App\Models\{MemoDraftingRequest, Unit, User};
 use Illuminate\Http\Request;
 
 class MemoDraftingController extends Controller
@@ -29,7 +29,7 @@ class MemoDraftingController extends Controller
     public function store(Request $r)
     {
         $principal = $r->user();
-        abort_unless($principal->canPrepareOnBehalf(), 403, 'Only unit heads and principal officers can assign on-behalf drafting.');
+        abort_unless($principal->canPrepareOnBehalf(), 403, 'Only unit heads, principal officers and organization logins can assign on-behalf drafting.');
 
         $d = $r->validate([
             'drafter_id' => 'required|integer|exists:users,id',
@@ -40,15 +40,13 @@ class MemoDraftingController extends Controller
         $drafter = User::findOrFail($d['drafter_id']);
         abort_unless($drafter->id !== $principal->id, 422, 'Choose another person or secretary.');
         abort_unless($drafter->is_active, 422, 'The assigned person must have an active account.');
-
-        if ($principal->role === 'unit_head') {
-            abort_unless($principal->unit_id, 422, 'A unit head must belong to a unit.');
-            abort_unless(
-                $drafter->unit_id && (int) $drafter->unit_id === (int) $principal->unit_id,
-                403,
-                'Unit heads can assign people in their own unit.'
-            );
-        }
+        // Only a person drafts: organization logins are principals, never drafters.
+        abort_unless(
+            in_array($drafter->role, ['staff', 'unit_head', 'principal_officer'], true),
+            422,
+            'Assign a staff member, unit head or principal officer to draft.'
+        );
+        $this->assertDrafterWithinScope($principal, $drafter);
 
         $request = MemoDraftingRequest::create([
             'principal_id' => $principal->id,
@@ -120,6 +118,55 @@ class MemoDraftingController extends Controller
 
         $memoDraftingRequest->update(['status' => 'rejected', 'send_authorized' => false]);
         return $this->payload($memoDraftingRequest->fresh()->load(['principal', 'drafter', 'memo']));
+    }
+
+    /**
+     * Drafters must belong to the principal's own organization:
+     * unit heads and unit logins assign within their unit, department logins
+     * within their department's units, faculty logins within the faculty.
+     */
+    private function assertDrafterWithinScope(User $principal, User $drafter): void
+    {
+        if ($principal->isSuperAdmin() || $principal->role === 'principal_officer') {
+            return;
+        }
+
+        $drafterUnitId = $drafter->unit_id
+            ? (int) $drafter->unit_id
+            : null;
+
+        if ($principal->role === 'unit_head') {
+            abort_unless($principal->unit_id, 422, 'A unit head must belong to a unit.');
+            abort_unless(
+                $drafterUnitId !== null && $drafterUnitId === (int) $principal->unit_id,
+                403,
+                'Unit heads can assign people in their own unit.'
+            );
+            return;
+        }
+
+        abort_unless($principal->isOrgAccount(), 403, 'This account cannot assign drafting.');
+        $scopeId = (int) $principal->account_scope_id;
+        $unit = $drafterUnitId ? Unit::with('department')->find($drafterUnitId) : null;
+
+        match ($principal->account_scope_type) {
+            'unit' => abort_unless(
+                $unit && $drafterUnitId === $scopeId,
+                403,
+                'This unit login can assign people in its own unit.'
+            ),
+            'department' => abort_unless(
+                $unit && (int) $unit->department_id === $scopeId,
+                403,
+                'This department login can assign people in its own department.'
+            ),
+            'faculty' => abort_unless(
+                $unit && (int) $unit->department?->faculty_id === $scopeId,
+                403,
+                'This faculty login can assign people in its own faculty.'
+            ),
+            default => abort(422, 'Unknown organization scope.'),
+        };
     }
 
     private function assertCanView(User $user, MemoDraftingRequest $request): void

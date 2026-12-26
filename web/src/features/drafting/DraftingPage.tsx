@@ -60,7 +60,7 @@ export default function DraftingPage() {
     onError,
   });
 
-  const canAssign = me.role === 'super_admin' || me.role === 'unit_head' || me.role === 'principal_officer';
+  const canAssign = me.role === 'super_admin' || me.role === 'unit_head' || me.role === 'principal_officer' || me.role === 'org_account';
 
   return (
     <div className="mx-auto max-w-5xl p-4 sm:p-6">

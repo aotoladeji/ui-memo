@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\{Department, Faculty, Unit, User};
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * Creates and maintains persistent login accounts for faculties, departments and units.
@@ -32,13 +31,14 @@ class OrgAccountService
         );
 
         $suggested = $this->suggestedLogin($type, $org);
-        $staffNo = trim((string) ($data['staff_no'] ?? '')) ?: $suggested['staff_no'];
+        // Organization logins identify themselves by email only; they carry no
+        // staff number because they are not staff and never appear on a memo.
         $email = trim((string) ($data['email'] ?? '')) ?: $suggested['email'];
-        $this->assertLoginAvailable($staffNo, $email);
+        $this->assertLoginAvailable($email);
 
-        return DB::transaction(function () use ($data, $type, $scopeId, $org, $staffNo, $email) {
+        return DB::transaction(function () use ($data, $type, $scopeId, $org, $email) {
             $account = User::forceCreate([
-                'staff_no' => $staffNo,
+                'staff_no' => null,
                 'name' => trim((string) ($data['name'] ?? '')) ?: $org->name,
                 'email' => $email,
                 'password' => $data['password'],
@@ -67,19 +67,16 @@ class OrgAccountService
         $org = $this->orgNode($type, $scopeId);
         $this->authorize($actor, $type, $scopeId, $org);
 
-        $staffNo = array_key_exists('staff_no', $data)
-            ? trim((string) $data['staff_no'])
-            : $account->staff_no;
         $email = array_key_exists('email', $data)
             ? trim((string) $data['email'])
             : $account->email;
-        $this->assertLoginAvailable($staffNo, $email, $account->id);
+        $this->assertLoginAvailable($email, $account->id);
 
         $payload = [];
         foreach (['name', 'is_active'] as $field) {
             if (array_key_exists($field, $data)) $payload[$field] = $data[$field];
         }
-        $payload['staff_no'] = $staffNo;
+        $payload['staff_no'] = null;
         $payload['email'] = $email;
 
         if (! empty($data['password'])) {
@@ -111,17 +108,10 @@ class OrgAccountService
         ]);
     }
 
-    /** @return array{staff_no:string,email:string,name:string} */
+    /** @return array{email:string,name:string} */
     public function suggestedLogin(string $type, object $org): array
     {
-        $prefix = match ($type) {
-            'faculty' => 'FAC',
-            'department' => 'DEPT',
-            default => 'UNIT',
-        };
-
         return [
-            'staff_no' => $this->uniqueStaffNo($prefix . '-' . $org->id),
             'email' => $this->uniqueEmail(strtolower($type) . '.' . $org->id . '@ui.edu.ng'),
             'name' => $org->name,
         ];
@@ -157,36 +147,16 @@ class OrgAccountService
         abort_unless($allowed, 403, 'This organization is outside your administrative scope.');
     }
 
-    private function assertLoginAvailable(string $staffNo, string $email, ?int $exceptUserId = null): void
+    private function assertLoginAvailable(string $email, ?int $exceptUserId = null): void
     {
-        abort_if($staffNo === '' || strlen($staffNo) > 30, 422, 'The staff number is required and may not exceed 30 characters.');
         abort_if($email === '' || strlen($email) > 190, 422, 'The email is required and may not exceed 190 characters.');
         abort_unless(filter_var($email, FILTER_VALIDATE_EMAIL), 422, 'Enter a valid email address.');
-
-        $staffTaken = User::withTrashed()
-            ->whereRaw('LOWER(staff_no) = LOWER(?)', [$staffNo])
-            ->when($exceptUserId, fn ($q) => $q->where('id', '!=', $exceptUserId))
-            ->exists();
-        abort_if($staffTaken, 422, 'That staff number is already in use.');
 
         $emailTaken = User::withTrashed()
             ->whereRaw('LOWER(email) = LOWER(?)', [$email])
             ->when($exceptUserId, fn ($q) => $q->where('id', '!=', $exceptUserId))
             ->exists();
         abort_if($emailTaken, 422, 'That email address is already in use.');
-    }
-
-    private function uniqueStaffNo(string $base): string
-    {
-        $base = Str::limit($base, 30, '');
-        $candidate = $base;
-        $i = 1;
-        while (User::withTrashed()->whereRaw('LOWER(staff_no) = LOWER(?)', [$candidate])->exists()) {
-            $i++;
-            $suffix = '-' . $i;
-            $candidate = Str::limit($base, 30 - strlen($suffix), '') . $suffix;
-        }
-        return $candidate;
     }
 
     private function uniqueEmail(string $email): string

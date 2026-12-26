@@ -7,7 +7,7 @@ import { useDocumentTitle } from '@/shared/useDocumentTitle';
 export default function LoginPage() {
   useDocumentTitle('Sign in');
   const nav = useNavigate(); const loc = useLocation();
-  const from = (loc.state as { from?: string } | null)?.from ?? '/inbox';
+  const from = (loc.state as { from?: string } | null)?.from ?? '';
   const { me, mustChangePassword, login } = useAuth();
   const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
@@ -18,7 +18,8 @@ export default function LoginPage() {
     }
   }, [me, mustChangePassword, nav]);
   
-  if (me && !mustChangePassword) return <Navigate to={from} replace />;
+  const landing = from || (me?.role === 'org_account' ? '/drafting' : '/inbox');
+  if (me && !mustChangePassword) return <Navigate to={landing} replace />;
 
   const go = async (e: string, p: string) => {
     setBusy(true); setErr('');
@@ -26,7 +27,9 @@ export default function LoginPage() {
       await login(e, p);
       // Navigation is handled by useEffect above if password change is needed
       if (!useAuth.getState().mustChangePassword) {
-        nav(from, { replace: true });
+        // Organization logins land on drafting, their main workspace.
+        const target = from || (useAuth.getState().me?.role === 'org_account' ? '/drafting' : '/inbox');
+        nav(target, { replace: true });
       }
     } catch (x) { setErr(errorText(x)); } finally { setBusy(false); }
   };

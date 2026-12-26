@@ -21,7 +21,6 @@ class OrgAccountController extends Controller
             'scope_type' => 'required|in:faculty,department,unit',
             'scope_id' => 'required|integer|min:1',
             'name' => 'nullable|string|max:160',
-            'staff_no' => 'nullable|string|max:30',
             'email' => 'nullable|email|max:190',
             'password' => 'required|string|min:10',
             'is_active' => 'boolean',
@@ -39,7 +38,6 @@ class OrgAccountController extends Controller
     {
         $d = $r->validate([
             'name' => 'sometimes|string|max:160',
-            'staff_no' => 'sometimes|string|max:30',
             'email' => 'sometimes|email|max:190',
             'password' => 'sometimes|nullable|string|min:10',
             'is_active' => 'sometimes|boolean',

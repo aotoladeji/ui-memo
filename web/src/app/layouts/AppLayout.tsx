@@ -38,7 +38,7 @@ export default function AppLayout() {
   const isOrgAccount = me?.role === "org_account";
   const canManageOrg = isAdmin || isOrgAccount;
   const canManagePeople = canManageOrg;
-  const canPrepareOnBehalf = isSuperAdmin || me?.role === "unit_head" || me?.role === "principal_officer";
+  const canPrepareOnBehalf = isSuperAdmin || me?.role === "unit_head" || me?.role === "principal_officer" || me?.role === "org_account";
   const accountLabel = me?.display_title || me?.title || me?.role || "";
   const { data: draftingRequests = [] } = useQuery({
     queryKey: ['drafting-requests'],

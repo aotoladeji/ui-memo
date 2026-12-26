@@ -11,7 +11,7 @@ import type { Me } from "@/shared/types";
 interface LoginAccount {
   id: number;
   name: string;
-  staff_no: string;
+  staff_no?: string | null;
   email: string;
   is_active: boolean;
 }
@@ -401,7 +401,7 @@ function OrgLogin({
   return (
     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
       <span>
-        Login: <b>{account.staff_no}</b> · {account.email}
+        Login: <b>{account.email}</b>
       </span>
       <span className={account.is_active ? "text-green-700" : "text-red-700"}>
         {account.is_active ? "Active" : "Inactive"}
@@ -448,7 +448,6 @@ function OrgLoginDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [staffNo, setStaffNo] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
@@ -459,7 +458,6 @@ function OrgLoginDialog({
         await api.post("/admin/org-accounts", {
           scope_type: target.scopeType,
           scope_id: target.scopeId,
-          ...(staffNo ? { staff_no: staffNo } : {}),
           ...(email ? { email } : {}),
           password,
         });
@@ -490,14 +488,10 @@ function OrgLoginDialog({
         {mode === "create" && (
           <>
             <label className="block text-sm font-bold">
-              Staff number <span className="font-normal text-ink-soft">(optional)</span>
-              <input className="field mt-1" value={staffNo} onChange={(e) => setStaffNo(e.target.value)} placeholder="e.g. REG-LOGIN" />
-            </label>
-            <label className="block text-sm font-bold">
               Email <span className="font-normal text-ink-soft">(optional)</span>
               <input className="field mt-1" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="unit@ui.edu.ng" />
             </label>
-            <p className="text-xs text-ink-soft">Leave these blank to generate a unique staff number and email automatically.</p>
+            <p className="text-xs text-ink-soft">Organization logins sign in with this email only; they carry no staff number. Leave it blank to generate a unique email automatically.</p>
           </>
         )}
 
