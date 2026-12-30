@@ -733,6 +733,9 @@ class MemoController extends Controller
         if (! $doc || $doc->kind === 'template') {
             abort(404, 'No file exists for template memo.');
         }
-        return Storage::disk(config('filesystems.memo_disk', 'local'))->response($doc->storage_path, null, ['Content-Type' => $doc->mime]);
+        $disk = Storage::disk(config('filesystems.memo_disk', 'local'));
+        // A row without its stored file is a 404, never an unhandled 500.
+        abort_unless($disk->exists($doc->storage_path), 404, 'The memo file is no longer in storage.');
+        return $disk->response($doc->storage_path, null, ['Content-Type' => $doc->mime]);
     }
 }
