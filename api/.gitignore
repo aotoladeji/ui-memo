@@ -1,5 +1,13 @@
 /vendor
 /.env
+/storage/app
+/storage/logs
+/storage/framework/cache
+/storage/framework/sessions
+/storage/framework/testing
+/storage/framework/views
 /storage/*.key
-.phpunit.result.cache
+/bootstrap/cache/*.php
+/.phpunit.result.cache
+/composer.phar
 database.sqlite
