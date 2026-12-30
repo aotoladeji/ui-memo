@@ -63,10 +63,12 @@ jobs:
           php artisan route:cache
         
 
-          # Publish the new React production build.
-          mkdir -p "$APP/web/dist"
-
+          # Publish the new React production build under /memo (Apache serves
+          # /var/www/ui-memo/www as its document root).
+          mkdir -p "$APP/www/memo"
           rsync -rt --delete \
-            "$SOURCE/web/dist/" "$APP/web/dist/"
-
+            "$SOURCE/web/dist/" "$APP/www/memo/"
+          chown -R intranet:www-data "$APP/www/memo"
+          # Laravel caches were rebuilt; restart so the running API picks them up.
+          sudo systemctl restart ui-memo-api || true
           echo "UI Memo deployment completed successfully."
