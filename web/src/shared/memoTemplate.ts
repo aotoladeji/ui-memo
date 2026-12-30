@@ -1,6 +1,6 @@
 /** The University of Ibadan memo template: fixed wording, fixed logo, deterministic pagination. */
 
-export const UNIVERSITY = { name: 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA', logo: '/ui_logo.png', heading: 'INTERNAL MEMORANDUM' } as const;
+export const UNIVERSITY = { name: 'UNIVERSITY OF IBADAN, IBADAN, NIGERIA', logo: `${import.meta.env.BASE_URL}ui_logo.png`, heading: 'INTERNAL MEMORANDUM' } as const;
 export const A4 = { w: 595, h: 842 } as const;
 
 export interface FontConfig {

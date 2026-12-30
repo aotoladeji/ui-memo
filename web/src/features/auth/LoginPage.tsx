@@ -4,6 +4,7 @@ import { useAuth } from './authStore';
 import { errorText } from '@/shared/api';
 import { useDocumentTitle } from '@/shared/useDocumentTitle';
 
+const LOGO_SRC = `${import.meta.env.BASE_URL}ui_logo.png`;
 export default function LoginPage() {
   useDocumentTitle('Sign in');
   const nav = useNavigate(); const loc = useLocation();
@@ -40,7 +41,7 @@ export default function LoginPage() {
       <div className="w-full max-w-sm">
         <form onSubmit={submit} className="card space-y-4 p-6">
           <div className="flex flex-col items-center">
-            <img src="/ui_logo.png" alt="University of Ibadan" className="mb-4 h-24 w-auto" />
+            <img src={LOGO_SRC} alt="University of Ibadan" className="mb-4 h-24 w-auto" />
             <h1 className="text-2xl font-bold text-center">University of Ibadan Memos</h1>
             <p className="text-sm text-ink-soft text-center">Sign in with your email or staff number.</p>
           </div>

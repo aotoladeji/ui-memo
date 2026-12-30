@@ -24,6 +24,7 @@ import { api } from "@/shared/api";
 
 const link = ({ isActive }: { isActive: boolean }) =>
   `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold ${isActive ? "bg-brand-600 text-white" : "hover:bg-brand-50"}`;
+const LOGO_SRC = `${import.meta.env.BASE_URL}ui_logo.png`;
 
 interface DraftingNavRequest { drafter: { id: number } | null; status?: string }
 
@@ -59,7 +60,7 @@ export default function AppLayout() {
     <div className="flex h-full flex-col md:flex-row">
       <header className="flex items-center justify-between border-b border-surface-line bg-white px-4 py-2 md:hidden">
         <Link to="/inbox" className="flex items-center gap-2">
-          <img src="/ui_logo.png" alt="UI" className="h-8 w-auto" />
+          <img src={LOGO_SRC} alt="UI" className="h-8 w-auto" />
           <span className="text-lg font-bold text-brand-700">
             University Memo
           </span>
@@ -83,7 +84,7 @@ export default function AppLayout() {
           className="mb-4 hidden flex-col items-center px-3 py-2 md:flex"
         >
           <img
-            src="/ui_logo.png"
+            src={LOGO_SRC}
             alt="University of Ibadan"
             className="mb-2 h-16 w-auto"
           />
