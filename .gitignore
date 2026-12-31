@@ -28,4 +28,7 @@ composer.phar
 .DS_Store
 Thumbs.db
 Desktop.ini
-*.swp
+*.
+.agents/
+.claude/
+.mimocode/
